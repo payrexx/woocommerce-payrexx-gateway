@@ -4,7 +4,7 @@ Donate link: https://www.payrexx.com?ref=wordpress
 Tags: payment, e-commerce, credit card, payrexx, gateway
 Requires at least: 5.6
 Tested up to: 7.0
-Stable tag: 3.1.32
+Stable tag: 3.1.33
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -37,7 +37,6 @@ payment methods especially in Europe that you can quickly and easily integrate i
 * Centi
 * Heidipay
 * SamsungPay
-* Wirpay
 * Reka
 * Klarna
 * Boncard
@@ -67,6 +66,8 @@ payment methods especially in Europe that you can quickly and easily integrate i
 
 == Upgrade Notice ==
 
+= 3.1.33 =
+* Minor update, no need to backup
 = 3.1.32 =
 * Minor update, no need to backup
 = 3.1.31 =
@@ -480,6 +481,8 @@ payment methods especially in Europe that you can quickly and easily integrate i
 
 == Changelog ==
 
+= 3.1.33 =
+* PP-21293: Removed the WIRpay payment method, as WIR Bank discontinues the service on 02.12.2026. After the update, WIRpay is no longer offered in the checkout; orders previously paid with WIRpay are not affected.
 = 3.1.32 =
 * PP-22714: The "allow recurring payments" checkbox is shown again in the classic checkout when the cart contains a subscription, even if another plugin loads the payment gateways early. Before, subscriptions paid without the checkbox were set to manual renewal and no payment token was stored.
 = 3.1.31 =
