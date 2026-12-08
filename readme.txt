@@ -4,7 +4,7 @@ Donate link: https://www.payrexx.com?ref=wordpress
 Tags: payment, e-commerce, credit card, payrexx, gateway
 Requires at least: 5.6
 Tested up to: 7.0
-Stable tag: 3.1.33
+Stable tag: 3.1.34
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,6 +66,8 @@ payment methods especially in Europe that you can quickly and easily integrate i
 
 == Upgrade Notice ==
 
+= 3.1.34 =
+* Minor update, no need to backup
 = 3.1.33 =
 * Minor update, no need to backup
 = 3.1.32 =
@@ -481,6 +483,8 @@ payment methods especially in Europe that you can quickly and easily integrate i
 
 == Changelog ==
 
+= 3.1.34 =
+* PP-23137: "Google Pay" can now be selected in the "Recurring payment logo" setting of the generic Payrexx payment method, so its logo can be shown at checkout when the cart contains a subscription. In the block checkout, the recurring payment logos are now shown even if no logo is selected under "Select Logo", and vice versa.
 = 3.1.33 =
 * PP-21293: Removed the WIRpay payment method, as WIR Bank discontinues the service on 02.12.2026. After the update, WIRpay is no longer offered in the checkout; orders previously paid with WIRpay are not affected.
 = 3.1.32 =

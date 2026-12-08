@@ -125,9 +125,8 @@ class WC_Payrexx_Gateway_Block_Base extends AbstractPaymentMethodType {
 		} else {
 			$subscription_logos = $this->settings['subscription_logos'] ?? array();
 			$logos              = $this->settings['logos'] ?? array();
-			if ( $logos && $subscription_logos ) {
-				$logos = SubscriptionHelper::isSubscription( WC()->cart ) ? $subscription_logos : $logos;
-				$icon  = '';
+			$logos              = SubscriptionHelper::isSubscription( WC()->cart ) ? $subscription_logos : $logos;
+			if ( $logos ) {
 				foreach ( $logos as $logo ) {
 					// Logos of removed payment methods may still be stored in the settings.
 					if ( ! file_exists( PAYREXX_PLUGIN_DIR . 'includes/cardicons/card_' . $logo . '.svg' ) ) {
