@@ -74,24 +74,26 @@ class PaymentHelper
 	public static function getOrderReference( WC_Order $order ): string {
 		$prefix          = get_option( PAYREXX_CONFIGS_PREFIX . 'prefix' );
 		$orderId         = (string) $order->get_id();
-		$legacyReference = $prefix ? $prefix . '_' . $orderId : $orderId;
+		$legacyReference = $orderId;
+		if ( $prefix ) {
+			$legacyReference = $prefix . '_' . $orderId;
+		}
 
 		$reference = $legacyReference;
 		if ( get_option( PAYREXX_CONFIGS_PREFIX . 'order_number_reference' ) === 'yes' ) {
-			$orderNumber = (string) $order->get_order_number();
-			$reference   = $prefix ? $prefix . '_' . $orderNumber : $orderNumber;
+			$reference = (string) $order->get_order_number();
+			if ( $prefix ) {
+				$reference = $prefix . '_' . $reference;
+			}
 		}
 
 		$filteredReference = (string) apply_filters( 'payrexx_order_reference', $reference, $order );
-		if ( $filteredReference !== '' ) {
+		// The webhook rejects references that do not contain the prefix.
+		if ( $filteredReference !== '' && ( ! $prefix || strpos( $filteredReference, $prefix ) !== false ) ) {
 			$reference = $filteredReference;
 		}
 
 		if ( $reference === $legacyReference ) {
-			if ( $order->get_meta( self::ORDER_REFERENCE_META, true ) !== '' ) {
-				$order->delete_meta_data( self::ORDER_REFERENCE_META );
-				$order->save();
-			}
 			return $reference;
 		}
 

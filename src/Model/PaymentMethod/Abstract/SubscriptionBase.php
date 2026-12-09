@@ -147,7 +147,10 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 		if ( $isPaymentMethodChange ) {
 			// The webhook recognises a payment method change by the subscription id in the reference.
 			$prefix            = get_option( PAYREXX_CONFIGS_PREFIX . 'prefix' );
-			$data['reference'] = (string) ( $prefix ? $prefix . '_' . $order_id : $order_id );
+			$data['reference'] = (string) $order_id;
+			if ( $prefix ) {
+				$data['reference'] = $prefix . '_' . $order_id;
+			}
 		} else {
 			$data['reference'] = PaymentHelper::getOrderReference( $order );
 		}

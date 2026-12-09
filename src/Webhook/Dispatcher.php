@@ -307,9 +307,7 @@ class Dispatcher
         $order = wc_get_order($candidateId);
         if ($order) {
             $storedReference = (string)$order->get_meta(PaymentHelper::ORDER_REFERENCE_META, true);
-            if ($storedReference === $reference
-                || ($storedReference === '' && $parsedOrderId === $candidateId)
-            ) {
+            if ($storedReference === $reference || $parsedOrderId === $candidateId) {
                 return $candidateId;
             }
         }
