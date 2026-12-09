@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * PP-23015 — the order number can be sent as merchant reference. PaymentHelper::getOrderReference()
+ * The order number can be sent as merchant reference. PaymentHelper::getOrderReference()
  * builds it and remembers it on the order, Dispatcher::resolve_order_id() finds the order again
  * without parsing the reference.
  *
@@ -157,11 +157,12 @@ $cases = [
         $order = new WC_Order(42, '42');
         return [PaymentHelper::getOrderReference($order), $order->meta, get_option(FLAG)] === ['42', [], false];
     },
-    'setting turned off again: stale stored reference removed, flag kept' => function () {
+    'setting turned off again: id reference, stored reference and flag kept' => function () {
         reset_state([FLAG => 'yes']);
         $order = new WC_Order(42, 'R-7');
         $order->meta['payrexx_reference'] = 'R-7';
-        return [PaymentHelper::getOrderReference($order), $order->meta, get_option(FLAG)] === ['42', [], 'yes'];
+        return [PaymentHelper::getOrderReference($order), $order->meta['payrexx_reference'], get_option(FLAG)]
+            === ['42', 'R-7', 'yes'];
     },
     'filter changes the reference: stored, flag set' => function () {
         reset_state();
@@ -169,6 +170,11 @@ $cases = [
         $order = new WC_Order(42, '42');
         return [PaymentHelper::getOrderReference($order), $order->meta['payrexx_reference'] ?? null, get_option(FLAG)]
             === ['INV-42', 'INV-42', 'yes'];
+    },
+    'filter result without the prefix: default reference kept' => function () {
+        reset_state([PAYREXX_CONFIGS_PREFIX . 'prefix' => 'shop']);
+        $GLOBALS['filter'] = fn($reference) => 'INV-42';
+        return PaymentHelper::getOrderReference(new WC_Order(42, '42')) === 'shop_42';
     },
     'filter returns empty: default reference kept' => function () {
         reset_state();
@@ -192,6 +198,16 @@ $cases = [
         reset_state();
         order_with_reference(43, 'R-8');
         return resolve('R-7', '43') === '';
+    },
+    'old gateway paid after the setting was turned off: order number reference still resolves' => function () {
+        reset_state();
+        order_with_reference(42, 'R-7');
+        return resolve('R-7', '42') === '42';
+    },
+    'id reference of an order that still stores an order number reference resolves' => function () {
+        reset_state();
+        order_with_reference(42, 'R-7');
+        return resolve('42', '42') === '42';
     },
     'order created before the setting (id reference) still resolves' => function () {
         reset_state();
