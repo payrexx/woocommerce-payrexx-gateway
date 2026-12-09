@@ -35,6 +35,7 @@ if ( class_exists( '\WC_Subscriptions' ) ) {
 				'post-finance-e-finance' => 'PostFinance E-Finance',
 				'samsung-pay'            => 'Samsung Pay',
 				'apple-pay'              => 'Apple Pay',
+				'google-pay'             => 'Google Pay',
 			),
 		);
 	}
