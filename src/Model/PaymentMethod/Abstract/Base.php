@@ -86,8 +86,7 @@ abstract class WC_Payrexx_Gateway_Base extends WC_Payment_Gateway
 			];
 		}
 
-		$prefix                       = get_option( PAYREXX_CONFIGS_PREFIX . 'prefix' );
-		$data['reference']            = (string) ( $prefix ? $prefix . '_' . $order_id : $order_id );
+		$data['reference']            = PaymentHelper::getOrderReference( $order );
 		$data['success_redirect_url'] = $this->get_return_url( $order );
 		$data['cancel_redirect_url']  = PaymentHelper::getCancelUrl( $order );
 		$data['language']             = $this->get_gateway_lang();

@@ -61,6 +61,51 @@ class PaymentHelper
 		}
 	}
 
+	const ORDER_REFERENCE_META = 'payrexx_reference';
+	const ORDER_NUMBER_REFERENCE_USED = 'order_number_reference_used';
+
+	/**
+	 * Builds the merchant reference sent to Payrexx. A reference other than the order id is stored on the
+	 * order, because the webhook can then no longer derive the order from the reference alone.
+	 *
+	 * @param WC_Order $order order the gateway is created for.
+	 * @return string
+	 */
+	public static function getOrderReference( WC_Order $order ): string {
+		$prefix          = get_option( PAYREXX_CONFIGS_PREFIX . 'prefix' );
+		$orderId         = (string) $order->get_id();
+		$legacyReference = $prefix ? $prefix . '_' . $orderId : $orderId;
+
+		$reference = $legacyReference;
+		if ( get_option( PAYREXX_CONFIGS_PREFIX . 'order_number_reference' ) === 'yes' ) {
+			$orderNumber = (string) $order->get_order_number();
+			$reference   = $prefix ? $prefix . '_' . $orderNumber : $orderNumber;
+		}
+
+		$filteredReference = (string) apply_filters( 'payrexx_order_reference', $reference, $order );
+		if ( $filteredReference !== '' ) {
+			$reference = $filteredReference;
+		}
+
+		if ( $reference === $legacyReference ) {
+			if ( $order->get_meta( self::ORDER_REFERENCE_META, true ) !== '' ) {
+				$order->delete_meta_data( self::ORDER_REFERENCE_META );
+				$order->save();
+			}
+			return $reference;
+		}
+
+		$order->update_meta_data( self::ORDER_REFERENCE_META, $reference );
+		$order->save();
+		// Switches the webhook to the lookup that does not parse the reference, for good: orders and
+		// subscriptions created with such a reference must still resolve after the setting is turned off.
+		if ( get_option( PAYREXX_CONFIGS_PREFIX . self::ORDER_NUMBER_REFERENCE_USED ) !== 'yes' ) {
+			update_option( PAYREXX_CONFIGS_PREFIX . self::ORDER_NUMBER_REFERENCE_USED, 'yes', false );
+		}
+
+		return $reference;
+	}
+
 	public static function getCancelUrl( WC_Order $order ): string  {
 		return add_query_arg([
 			'payrexx_error' => '1',

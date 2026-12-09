@@ -6,6 +6,7 @@ use Exception;
 use Payrexx\Models\Response\Gateway;
 use Payrexx\Models\Response\Transaction;
 
+use PayrexxPaymentGateway\Helper\PaymentHelper;
 use PayrexxPaymentGateway\Service\OrderService;
 use PayrexxPaymentGateway\Service\PayrexxApiService;
 use PayrexxPaymentGateway\Util\AmountUtil;
@@ -102,8 +103,12 @@ class Dispatcher
                 $this->send_response('Prefix mismatch');
             }
 
-            $arr = explode('_', $order_id);
-            $order_id = end($arr);
+            if (get_option(PAYREXX_CONFIGS_PREFIX . PaymentHelper::ORDER_NUMBER_REFERENCE_USED) === 'yes') {
+                $order_id = $this->resolve_order_id($order_id, $invoice);
+            } else {
+                $arr = explode('_', $order_id);
+                $order_id = end($arr);
+            }
 
             // Check if subscription to handle accordingly.
             // The WooCommerce Subscriptions helpers are guarded the same way as in
@@ -272,6 +277,50 @@ class Dispatcher
             }
         }
         $order->add_order_note($note);
+    }
+
+    /**
+     * Once a shop has sent a reference other than the order id, the reference can no longer be parsed
+     * into an order id. The order id is taken from custom_field_1 of the fetched transaction instead
+     * (a pre-authorization charge copies it) and only trusted if the order's own reference matches.
+     *
+     * @param string $reference referenceId of the fetched transaction.
+     * @param array $invoice invoice of the fetched transaction.
+     * @return string order id, '' if no order matches.
+     */
+    private function resolve_order_id(string $reference, array $invoice): string
+    {
+        $arr = explode('_', $reference);
+        $parsedOrderId = (string)end($arr);
+
+        $candidateId = '';
+        foreach ($invoice['customFields'] ?? [] as $field) {
+            if (($field['type'] ?? '') === 'custom_field_1') {
+                $candidateId = (string)($field['value'] ?? '');
+                break;
+            }
+        }
+        if (!ctype_digit($candidateId)) {
+            return $parsedOrderId;
+        }
+
+        $order = wc_get_order($candidateId);
+        if ($order) {
+            $storedReference = (string)$order->get_meta(PaymentHelper::ORDER_REFERENCE_META, true);
+            if ($storedReference === $reference
+                || ($storedReference === '' && $parsedOrderId === $candidateId)
+            ) {
+                return $candidateId;
+            }
+        }
+
+        // A payment method change sends the last order as custom_field_1 but the subscription id as reference.
+        $subscription = wc_get_order($parsedOrderId);
+        if ($subscription && $subscription->get_type() === 'shop_subscription') {
+            return $parsedOrderId;
+        }
+
+        return '';
     }
 
     /**
