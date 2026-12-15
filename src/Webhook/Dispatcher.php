@@ -143,15 +143,8 @@ class Dispatcher
                 $preAuthId = $transaction->getId();
             }
 
-            // PP-23279: one Payrexx transaction settles at most one order. The routing above
-            // still depends on the request's preAuthorizationId (SDK 2.0.16 drops that field
-            // from GET /Transaction, so it cannot be read back), and a charge made against a
-            // pre-authorization keeps the referenceId of the order that created it. Replaying
-            // an already used transaction with that flag therefore landed on the subscription's
-            // newest order and paid a renewal without a new charge. An order that already
-            // carries this transaction's uuid is the one it paid, so that order is processed
-            // instead - a replay or retry is a no-op there, and a refund reaches the order
-            // that was actually paid. A real renewal charge is always a new transaction.
+            // PP-23279: one transaction settles one order. A replayed or refunded transaction
+            // is processed on the order that already carries its uuid, not on the newest renewal.
             $transactionUuid = (string)$transaction->getUuid();
             $paidOrderId = $this->findOrderIdByTransactionUuid($transactionUuid);
             if ($paidOrderId !== null && $paidOrderId !== (int)$order_id) {
@@ -298,8 +291,6 @@ class Dispatcher
     }
 
     /**
-     * OrderService::setOrderPaid() stores the transaction uuid as the order's transaction id.
-     *
      * @param string $transactionUuid payrexx transaction uuid.
      * @return int|null id of the order this transaction already paid
      */

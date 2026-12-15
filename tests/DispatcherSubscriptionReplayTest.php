@@ -3,18 +3,10 @@
 declare(strict_types=1);
 
 /**
- * PP-23279 — a webhook carrying transaction[preAuthorizationId] routes the fetched
- * transaction to the subscription's newest order, because a charge made against a
- * pre-authorization keeps the referenceId of the order that created it. Replaying a
- * transaction that already paid an order must not pay a renewal a second time; a real
- * renewal charge (always a new transaction) must still settle the renewal.
+ * PP-23279: a replayed transaction must not pay a renewal; a new renewal charge still must.
+ * Each scenario runs in a child process because send_response() ends with die.
  *
- * Drives the REAL Dispatcher + OrderService with WP/WCS/Payrexx stubs (no PHPUnit in this
- * plugin). send_response() ends with die, so every scenario runs in its own child process
- * and reports the outcome from a shutdown function.
- *
- * Run:
- *   php tests/DispatcherSubscriptionReplayTest.php
+ * Run: php tests/DispatcherSubscriptionReplayTest.php
  */
 
 use Payrexx\Models\Response\Transaction;
