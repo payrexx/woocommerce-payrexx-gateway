@@ -86,7 +86,7 @@ abstract class WC_Payrexx_Gateway_Base extends WC_Payment_Gateway
 			];
 		}
 
-		$data['reference']            = PaymentHelper::getOrderReference( $order );
+		$data['reference']            = PaymentHelper::assignOrderReference( $order );
 		$data['success_redirect_url'] = $this->get_return_url( $order );
 		$data['cancel_redirect_url']  = PaymentHelper::getCancelUrl( $order );
 		$data['language']             = $this->get_gateway_lang();

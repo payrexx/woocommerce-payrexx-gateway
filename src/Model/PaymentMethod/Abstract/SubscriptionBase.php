@@ -152,7 +152,7 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 				$data['reference'] = $prefix . '_' . $order_id;
 			}
 		} else {
-			$data['reference'] = PaymentHelper::getOrderReference( $order );
+			$data['reference'] = PaymentHelper::assignOrderReference( $order );
 		}
 		$data['success_redirect_url'] = $this->get_return_url( $order );
 		$data['cancel_redirect_url']  = PaymentHelper::getCancelUrl( $order );

@@ -65,13 +65,13 @@ class PaymentHelper
 	const ORDER_NUMBER_REFERENCE_USED = 'order_number_reference_used';
 
 	/**
-	 * Builds the merchant reference sent to Payrexx. A reference other than the order id is stored on the
-	 * order, because the webhook can then no longer derive the order from the reference alone.
+	 * Builds the merchant reference sent to Payrexx and assigns it to the order: a reference other than the
+	 * order id is stored on it, because the webhook can then no longer derive the order from the reference alone.
 	 *
 	 * @param WC_Order $order order the gateway is created for.
 	 * @return string
 	 */
-	public static function getOrderReference( WC_Order $order ): string {
+	public static function assignOrderReference( WC_Order $order ): string {
 		$prefix          = get_option( PAYREXX_CONFIGS_PREFIX . 'prefix' );
 		$orderId         = (string) $order->get_id();
 		$legacyReference = $orderId;
