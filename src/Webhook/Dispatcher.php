@@ -283,6 +283,7 @@ class Dispatcher
      * Once a shop has sent a reference other than the order id, the reference can no longer be parsed
      * into an order id. The order id is taken from custom_field_1 of the fetched transaction instead
      * (a pre-authorization charge copies it) and only trusted if the order's own reference matches.
+     * Without custom_field_1 the reference is only parsed if it has the form [prefix_]id.
      *
      * @param string $reference referenceId of the fetched transaction.
      * @param array $invoice invoice of the fetched transaction.
@@ -301,7 +302,16 @@ class Dispatcher
             }
         }
         if (!ctype_digit($candidateId)) {
-            return $parsedOrderId;
+            // Without custom_field_1 only an id reference can be parsed: an order number like R-2026_0007
+            // would otherwise resolve to order 7.
+            $legacyReference = $parsedOrderId;
+            if (!empty($this->prefix)) {
+                $legacyReference = $this->prefix . '_' . $parsedOrderId;
+            }
+            if ($reference === $legacyReference) {
+                return $parsedOrderId;
+            }
+            return '';
         }
 
         $order = wc_get_order($candidateId);

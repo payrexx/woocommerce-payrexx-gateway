@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * The order number can be sent as merchant reference. PaymentHelper::getOrderReference()
+ * The order number can be sent as merchant reference. PaymentHelper::assignOrderReference()
  * builds it and remembers it on the order, Dispatcher::resolve_order_id() finds the order again
  * without parsing the reference.
  *
@@ -103,7 +103,7 @@ function reset_state(array $options = []): void
     $GLOBALS['orders'] = [];
 }
 
-function resolve(string $reference, ?string $customField1): string
+function resolve(string $reference, ?string $customField1, string $prefix = 'shop'): string
 {
     $invoice = [];
     if ($customField1 !== null) {
@@ -113,6 +113,7 @@ function resolve(string $reference, ?string $customField1): string
         ];
     }
     $dispatcher = (new ReflectionClass(Dispatcher::class))->newInstanceWithoutConstructor();
+    (new ReflectionProperty(Dispatcher::class, 'prefix'))->setValue($dispatcher, $prefix);
     $method = new ReflectionMethod(Dispatcher::class, 'resolve_order_id');
     return $method->invoke($dispatcher, $reference, $invoice);
 }
@@ -128,21 +129,21 @@ function order_with_reference(int $id, string $reference = '', string $type = 's
 }
 
 $cases = [
-    // getOrderReference()
+    // assignOrderReference()
     'setting off: order id, nothing stored' => function () {
         reset_state();
         $order = new WC_Order(42, 'R-7');
-        return [PaymentHelper::getOrderReference($order), $order->meta, get_option(FLAG)]
+        return [PaymentHelper::assignOrderReference($order), $order->meta, get_option(FLAG)]
             === ['42', [], false];
     },
     'setting off with prefix: prefix_id' => function () {
         reset_state([PAYREXX_CONFIGS_PREFIX . 'prefix' => 'shop']);
-        return PaymentHelper::getOrderReference(new WC_Order(42, 'R-7')) === 'shop_42';
+        return PaymentHelper::assignOrderReference(new WC_Order(42, 'R-7')) === 'shop_42';
     },
     'setting on: order number, stored on the order, flag set' => function () {
         reset_state([PAYREXX_CONFIGS_PREFIX . 'order_number_reference' => 'yes']);
         $order = new WC_Order(42, 'R-2026_0007');
-        return [PaymentHelper::getOrderReference($order), $order->meta['payrexx_reference'] ?? null, get_option(FLAG)]
+        return [PaymentHelper::assignOrderReference($order), $order->meta['payrexx_reference'] ?? null, get_option(FLAG)]
             === ['R-2026_0007', 'R-2026_0007', 'yes'];
     },
     'setting on with prefix: prefix_number' => function () {
@@ -150,36 +151,36 @@ $cases = [
             PAYREXX_CONFIGS_PREFIX . 'order_number_reference' => 'yes',
             PAYREXX_CONFIGS_PREFIX . 'prefix' => 'shop',
         ]);
-        return PaymentHelper::getOrderReference(new WC_Order(42, '1005')) === 'shop_1005';
+        return PaymentHelper::assignOrderReference(new WC_Order(42, '1005')) === 'shop_1005';
     },
     'setting on, number equals id: nothing stored, flag not set' => function () {
         reset_state([PAYREXX_CONFIGS_PREFIX . 'order_number_reference' => 'yes']);
         $order = new WC_Order(42, '42');
-        return [PaymentHelper::getOrderReference($order), $order->meta, get_option(FLAG)] === ['42', [], false];
+        return [PaymentHelper::assignOrderReference($order), $order->meta, get_option(FLAG)] === ['42', [], false];
     },
     'setting turned off again: id reference, stored reference and flag kept' => function () {
         reset_state([FLAG => 'yes']);
         $order = new WC_Order(42, 'R-7');
         $order->meta['payrexx_reference'] = 'R-7';
-        return [PaymentHelper::getOrderReference($order), $order->meta['payrexx_reference'], get_option(FLAG)]
+        return [PaymentHelper::assignOrderReference($order), $order->meta['payrexx_reference'], get_option(FLAG)]
             === ['42', 'R-7', 'yes'];
     },
     'filter changes the reference: stored, flag set' => function () {
         reset_state();
         $GLOBALS['filter'] = fn($reference, $order) => 'INV-' . $order->get_id();
         $order = new WC_Order(42, '42');
-        return [PaymentHelper::getOrderReference($order), $order->meta['payrexx_reference'] ?? null, get_option(FLAG)]
+        return [PaymentHelper::assignOrderReference($order), $order->meta['payrexx_reference'] ?? null, get_option(FLAG)]
             === ['INV-42', 'INV-42', 'yes'];
     },
     'filter result without the prefix: default reference kept' => function () {
         reset_state([PAYREXX_CONFIGS_PREFIX . 'prefix' => 'shop']);
         $GLOBALS['filter'] = fn($reference) => 'INV-42';
-        return PaymentHelper::getOrderReference(new WC_Order(42, '42')) === 'shop_42';
+        return PaymentHelper::assignOrderReference(new WC_Order(42, '42')) === 'shop_42';
     },
     'filter returns empty: default reference kept' => function () {
         reset_state();
         $GLOBALS['filter'] = fn($reference) => '';
-        return PaymentHelper::getOrderReference(new WC_Order(42, '42')) === '42';
+        return PaymentHelper::assignOrderReference(new WC_Order(42, '42')) === '42';
     },
 
     // resolve_order_id()
@@ -239,6 +240,20 @@ $cases = [
     'no custom_field_1 (gateway not created by the plugin): reference parsed as before' => function () {
         reset_state();
         return resolve('shop_42', null) === '42';
+    },
+    'no custom_field_1 and no prefix: id reference parsed as before' => function () {
+        reset_state();
+        return resolve('42', null, '') === '42';
+    },
+    'no custom_field_1: order number reference is not parsed into another order id' => function () {
+        reset_state();
+        order_with_reference(7);
+        return resolve('R-2026_0007', null, '') === ''
+            && resolve('shop_R-2026_0007', null) === '';
+    },
+    'no custom_field_1: id reference with another prefix is not parsed' => function () {
+        reset_state();
+        return resolve('other_42', null) === '';
     },
 ];
 
