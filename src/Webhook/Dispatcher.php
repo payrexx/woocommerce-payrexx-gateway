@@ -143,6 +143,30 @@ class Dispatcher
                 $preAuthId = $transaction->getId();
             }
 
+            // PP-23279: one Payrexx transaction settles at most one order. The routing above
+            // still depends on the request's preAuthorizationId (SDK 2.0.16 drops that field
+            // from GET /Transaction, so it cannot be read back), and a charge made against a
+            // pre-authorization keeps the referenceId of the order that created it. Replaying
+            // an already used transaction with that flag therefore landed on the subscription's
+            // newest order and paid a renewal without a new charge. An order that already
+            // carries this transaction's uuid is the one it paid, so that order is processed
+            // instead - a replay or retry is a no-op there, and a refund reaches the order
+            // that was actually paid. A real renewal charge is always a new transaction.
+            $transactionUuid = (string)$transaction->getUuid();
+            $paidOrderId = $this->findOrderIdByTransactionUuid($transactionUuid);
+            if ($paidOrderId !== null && $paidOrderId !== (int)$order_id) {
+                wc_get_logger()->warning(
+                    sprintf(
+                        'Payrexx webhook: transaction %s already settled order %d, processing it there instead of order %s',
+                        $transactionUuid,
+                        $paidOrderId,
+                        $order_id
+                    ),
+                    ['source' => 'payrexx']
+                );
+                $order_id = $paidOrderId;
+            }
+
             // wc_get_order() is the HPOS-compatible factory - the plugin declares
             // custom_order_tables compatibility in woo-payrexx-gateway.php. new \WC_Order()
             // throws on an unloadable id instead of returning false, which made the
@@ -223,7 +247,6 @@ class Dispatcher
                 }
             }
 
-            $transactionUuid = $transaction->getUuid();
             $this->order_service->handleTransactionStatus($order, $subscriptions, $newTransactionStatus, $transactionUuid, $preAuthId);
             $this->send_response('Success: Processed webhook response');
 
@@ -272,6 +295,29 @@ class Dispatcher
             }
         }
         $order->add_order_note($note);
+    }
+
+    /**
+     * OrderService::setOrderPaid() stores the transaction uuid as the order's transaction id.
+     *
+     * @param string $transactionUuid payrexx transaction uuid.
+     * @return int|null id of the order this transaction already paid
+     */
+    private function findOrderIdByTransactionUuid(string $transactionUuid): ?int
+    {
+        if ($transactionUuid === '') {
+            return null;
+        }
+
+        $orderIds = wc_get_orders([
+            'transaction_id' => $transactionUuid,
+            'type' => 'shop_order',
+            'status' => array_keys(wc_get_order_statuses()),
+            'limit' => 1,
+            'return' => 'ids',
+        ]);
+
+        return $orderIds ? (int)reset($orderIds) : null;
     }
 
     /**

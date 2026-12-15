@@ -183,6 +183,22 @@ function wc_get_order($orderId)
     return $GLOBALS['px_test_order'];
 }
 
+function wc_get_orders($args)
+{
+    $order = $GLOBALS['px_test_order'];
+    return $order->get_transaction_id() === ($args['transaction_id'] ?? null) ? [$order->get_id()] : [];
+}
+
+function wc_get_order_statuses()
+{
+    return ['wc-pending' => 'Pending payment'];
+}
+
+function wc_get_order_notes($args)
+{
+    return [];
+}
+
 function wc_get_logger()
 {
     return new class {
@@ -231,6 +247,7 @@ if (!empty($scenario['subscription'])) {
 }
 
 require __DIR__ . '/../src/Service/OrderService.php';
+require __DIR__ . '/../src/Util/AmountUtil.php';
 require __DIR__ . '/../src/Util/StatusUtil.php';
 require __DIR__ . '/../src/Webhook/Dispatcher.php';
 
@@ -286,6 +303,11 @@ class FakeOrder extends WC_Order
     public function get_total($context = 'view')
     {
         return '18.00';
+    }
+
+    public function get_currency()
+    {
+        return 'CHF';
     }
 
     public function add_order_note($note)
