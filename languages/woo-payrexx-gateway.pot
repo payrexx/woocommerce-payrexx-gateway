@@ -237,6 +237,14 @@ msgstr ""
 msgid "The Prefix is only necessary for merchants outside the Payrexx platform"
 msgstr ""
 
+#: includes/settings/payrexx_settings.php:95
+msgid "Order number as reference"
+msgstr ""
+
+#: includes/settings/payrexx_settings.php:99
+msgid "If enabled, the order number shown to the customer is sent to Payrexx as reference instead of the internal order ID, e.g. when an order number plugin is used."
+msgstr ""
+
 #: includes/settings/payrexx_pm_settings.php:13
 msgid "The title of the payment method which shows in the checkout."
 msgstr ""

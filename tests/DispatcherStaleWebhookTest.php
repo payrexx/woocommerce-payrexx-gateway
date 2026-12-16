@@ -119,6 +119,23 @@ $scenarios = [
         'transaction' => ['status' => Transaction::EXPIRED],
         'expect' => ['message' => 'Success: Processed webhook response', 'status' => 'failed'],
     ],
+    'order number reference used, confirmed' => [
+        'order_number_reference_used' => true,
+        'reference' => 'R-2026_0007',
+        'order' => ['reference' => 'R-2026_0007'],
+        'transaction' => ['status' => Transaction::CONFIRMED, 'id' => CURRENT_TRANSACTION_ID],
+        'gateway_transactions' => [
+            ['id' => CURRENT_TRANSACTION_ID, 'status' => Transaction::CONFIRMED, 'amount' => 1800],
+        ],
+        'expect' => ['message' => 'Success: Processed webhook response', 'paid' => true],
+    ],
+    'order number reference used, reference of another order' => [
+        'order_number_reference_used' => true,
+        'reference' => 'R-2026_0008',
+        'order' => ['reference' => 'R-2026_0007'],
+        'transaction' => ['status' => Transaction::CONFIRMED, 'id' => CURRENT_TRANSACTION_ID],
+        'expect' => ['message' => 'Order no longer exists, nothing to process', 'paid' => false],
+    ],
 ];
 
 /* ------------------------------------------------------------- Parent runner */
@@ -157,6 +174,7 @@ if (!isset($argv[1])) {
 /* ------------------------------------------------------ Child: one scenario */
 
 $scenario = $scenarios[$argv[1]];
+$GLOBALS['scenario'] = $scenario;
 
 function __($text, $domain = 'default')
 {
@@ -166,6 +184,17 @@ function __($text, $domain = 'default')
 function apply_filters($tag, $value)
 {
     return $value;
+}
+
+const PAYREXX_CONFIGS_PREFIX = 'payrexx_configs_';
+
+// The order-number lookup stays off unless a scenario turns it on, so the original reference parsing is covered.
+function get_option($option, $default = false)
+{
+    if ($option === PAYREXX_CONFIGS_PREFIX . 'order_number_reference_used') {
+        return !empty($GLOBALS['scenario']['order_number_reference_used']) ? 'yes' : $default;
+    }
+    return $default;
 }
 
 function wp_clear_scheduled_hook($hook, $args = [])
@@ -180,7 +209,16 @@ function wp_json_encode($data)
 
 function wc_get_order($orderId)
 {
+    // Only the scenario's order exists (id 42).
+    if (!empty($GLOBALS['scenario']['order_number_reference_used']) && (string) $orderId !== '42') {
+        return false;
+    }
     return $GLOBALS['px_test_order'];
+}
+
+function wc_get_order_notes($args = [])
+{
+    return [];
 }
 
 function wc_get_logger()
@@ -230,7 +268,9 @@ if (!empty($scenario['subscription'])) {
     }
 }
 
+require __DIR__ . '/../src/Helper/PaymentHelper.php';
 require __DIR__ . '/../src/Service/OrderService.php';
+require __DIR__ . '/../src/Util/AmountUtil.php';
 require __DIR__ . '/../src/Util/StatusUtil.php';
 require __DIR__ . '/../src/Webhook/Dispatcher.php';
 
@@ -249,7 +289,8 @@ class FakeOrder extends WC_Order
         private string $status,
         private string $payment_method,
         private int $gateway_id,
-        private string $transaction_id
+        private string $transaction_id,
+        private string $reference = ''
     ) {
     }
 
@@ -275,6 +316,9 @@ class FakeOrder extends WC_Order
 
     public function get_meta($key, $single = true)
     {
+        if ($key === 'payrexx_reference') {
+            return $this->reference;
+        }
         return $key === 'payrexx_gateway_id' ? $this->gateway_id : '';
     }
 
@@ -286,6 +330,11 @@ class FakeOrder extends WC_Order
     public function get_total($context = 'view')
     {
         return '18.00';
+    }
+
+    public function get_currency()
+    {
+        return 'CHF';
     }
 
     public function add_order_note($note)
@@ -336,12 +385,14 @@ $orderData = ($scenario['order'] ?? []) + [
     'payment_method' => 'payrexx_twint',
     'gateway_id' => CURRENT_GATEWAY_ID,
     'transaction_id' => '',
+    'reference' => '',
 ];
 $GLOBALS['px_test_order'] = new FakeOrder(
     $orderData['status'],
     $orderData['payment_method'],
     $orderData['gateway_id'],
-    $orderData['transaction_id']
+    $orderData['transaction_id'],
+    $orderData['reference']
 );
 
 $transactionData = $scenario['transaction'] + [
@@ -354,8 +405,13 @@ $transaction = new Transaction();
 $transaction->setId($transactionData['id']);
 $transaction->setUuid('uuid-' . $transactionData['id']);
 $transaction->setStatus($transactionData['status']);
-$transaction->setReferenceId('42');
-$transaction->setInvoice(['referenceId' => '42']);
+$transaction->setReferenceId($scenario['reference'] ?? '42');
+$transaction->setInvoice([
+    'referenceId' => $scenario['reference'] ?? '42',
+    'customFields' => [
+        ['type' => 'custom_field_1', 'name' => 'WooCommerce Order ID', 'value' => '42'],
+    ],
+]);
 $transaction->setAmount($transactionData['amount']);
 $transaction->setPsp($transactionData['psp']);
 $transaction->setPayment($transactionData['payment']);

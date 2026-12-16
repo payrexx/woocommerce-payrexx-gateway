@@ -92,6 +92,14 @@ return apply_filters( 'wc_payrexx_gateway_settings', [
 			'desc_tip'          => true,
 		],
 		[
+			'title'       => __( 'Order number as reference', 'woo-payrexx-gateway' ),
+			'id'          => PAYREXX_CONFIGS_PREFIX . 'order_number_reference',
+			'type'        => 'checkbox',
+			'default'     => 'no',
+			'description' => __( 'If enabled, the order number shown to the customer is sent to Payrexx as reference instead of the internal order ID, e.g. when an order number plugin is used.', 'woo-payrexx-gateway' ),
+			'desc_tip'    => true,
+		],
+		[
 			'title'             => __( 'Allow new order on payment cancel ', 'woo-payrexx-gateway' ),
 			'id'                => PAYREXX_CONFIGS_PREFIX . 'new_checkout_after_cancel',
 			'type'              => 'checkbox',
