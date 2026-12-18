@@ -216,6 +216,17 @@ function wc_get_order($orderId)
     return $GLOBALS['px_test_order'];
 }
 
+function wc_get_orders($args)
+{
+    $order = $GLOBALS['px_test_order'];
+    return $order->get_transaction_id() === ($args['transaction_id'] ?? null) ? [$order->get_id()] : [];
+}
+
+function wc_get_order_statuses()
+{
+    return ['wc-pending' => 'Pending payment'];
+}
+
 function wc_get_order_notes($args = [])
 {
     return [];

@@ -148,6 +148,23 @@ class Dispatcher
                 $preAuthId = $transaction->getId();
             }
 
+            // PP-23279: one transaction settles one order. A replayed transaction
+            // is processed on the order that already carries its uuid, not on the newest renewal.
+            $transactionUuid = (string)$transaction->getUuid();
+            $paidOrderId = $this->findOrderIdByTransactionUuid($transactionUuid);
+            if ($paidOrderId !== null && $paidOrderId !== (int)$order_id) {
+                wc_get_logger()->warning(
+                    sprintf(
+                        'Payrexx webhook: transaction %s already settled order %d, processing it there instead of order %s',
+                        $transactionUuid,
+                        $paidOrderId,
+                        $order_id
+                    ),
+                    ['source' => 'payrexx']
+                );
+                $order_id = $paidOrderId;
+            }
+
             // wc_get_order() is the HPOS-compatible factory - the plugin declares
             // custom_order_tables compatibility in woo-payrexx-gateway.php. new \WC_Order()
             // throws on an unloadable id instead of returning false, which made the
@@ -228,7 +245,6 @@ class Dispatcher
                 }
             }
 
-            $transactionUuid = $transaction->getUuid();
             $this->order_service->handleTransactionStatus($order, $subscriptions, $newTransactionStatus, $transactionUuid, $preAuthId);
             $this->send_response('Success: Processed webhook response');
 
@@ -277,6 +293,27 @@ class Dispatcher
             }
         }
         $order->add_order_note($note);
+    }
+
+    /**
+     * @param string $transactionUuid payrexx transaction uuid.
+     * @return int|null id of the order this transaction already paid
+     */
+    private function findOrderIdByTransactionUuid(string $transactionUuid): ?int
+    {
+        if ($transactionUuid === '') {
+            return null;
+        }
+
+        $orderIds = wc_get_orders([
+            'transaction_id' => $transactionUuid,
+            'type' => 'shop_order',
+            'status' => array_keys(wc_get_order_statuses()),
+            'limit' => 1,
+            'return' => 'ids',
+        ]);
+
+        return $orderIds ? (int)reset($orderIds) : null;
     }
 
     /**
