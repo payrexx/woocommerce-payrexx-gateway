@@ -230,6 +230,14 @@ msgstr "Der Instanzname ist Ihr Payrexx Account Name. Sie finden diesen in der U
 msgid "The Prefix is only necessary for merchants outside the Payrexx platform"
 msgstr "Der Prefix ist nur für Händler ausserhalb der Payrexx Plattform notwendig"
 
+#: includes/settings/payrexx_settings.php:95
+msgid "Order number as reference"
+msgstr "Bestellnummer als Referenz"
+
+#: includes/settings/payrexx_settings.php:99
+msgid "If enabled, the order number shown to the customer is sent to Payrexx as reference instead of the internal order ID, e.g. when an order number plugin is used."
+msgstr "Wenn aktiviert, wird die für die Kundschaft sichtbare Bestellnummer anstelle der internen Bestell-ID als Referenz an Payrexx übermittelt, z. B. wenn ein Plugin für Bestellnummern verwendet wird."
+
 #: includes/settings/payrexx_pm_settings.php:13
 msgid "The title of the payment method which shows in the checkout."
 msgstr "Dies ist der Titel des Zahlungsmittels, welcher im Checkout genutzt wird."

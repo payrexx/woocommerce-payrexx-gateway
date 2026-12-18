@@ -137,6 +137,13 @@ function apply_filters($tag, $value)
     return $value;
 }
 
+const PAYREXX_CONFIGS_PREFIX = 'payrexx_configs_';
+
+function get_option($option, $default = false)
+{
+    return $default;
+}
+
 function wp_clear_scheduled_hook($hook, $args = [])
 {
 }
@@ -217,6 +224,7 @@ function wcs_order_contains_subscription($order, $orderType = 'parent')
     return true;
 }
 
+require __DIR__ . '/../src/Helper/PaymentHelper.php';
 require __DIR__ . '/../src/Service/OrderService.php';
 require __DIR__ . '/../src/Util/AmountUtil.php';
 require __DIR__ . '/../src/Util/StatusUtil.php';

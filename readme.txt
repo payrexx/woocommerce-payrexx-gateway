@@ -4,7 +4,7 @@ Donate link: https://www.payrexx.com?ref=wordpress
 Tags: payment, e-commerce, credit card, payrexx, gateway
 Requires at least: 5.6
 Tested up to: 7.0
-Stable tag: 3.1.35
+Stable tag: 3.1.36
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,8 +66,10 @@ payment methods especially in Europe that you can quickly and easily integrate i
 
 == Upgrade Notice ==
 
-= 3.1.35 =
+= 3.1.36 =
 * Security update, please update as soon as possible
+= 3.1.35 =
+* Minor update, no need to backup
 = 3.1.34 =
 * Minor update, no need to backup
 = 3.1.33 =
@@ -485,8 +487,10 @@ payment methods especially in Europe that you can quickly and easily integrate i
 
 == Changelog ==
 
-= 3.1.35 =
+= 3.1.36 =
 * PP-23279: Security fix for shops using WooCommerce Subscriptions. The webhook handling of subscription orders is hardened: a Payrexx transaction now settles only the order it paid. A refund of the first subscription payment now also reaches the order it paid instead of the latest renewal.
+= 3.1.35 =
+* PP-23015: New setting "Order number as reference" (off by default). When enabled, the WooCommerce order number (e.g. from a sequential order number plugin) is sent to Payrexx as merchant reference instead of the internal order ID. Payments, subscription renewals and payment method changes are still assigned to the correct order. The new filter "payrexx_order_reference" allows customising the reference.
 = 3.1.34 =
 * PP-23137: "Google Pay" can now be selected in the "Recurring payment logo" setting of the generic Payrexx payment method, so its logo can be shown at checkout when the cart contains a subscription. In the block checkout, the recurring payment logos are now shown even if no logo is selected under "Select Logo", and vice versa.
 = 3.1.33 =
