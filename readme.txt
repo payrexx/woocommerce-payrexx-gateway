@@ -488,7 +488,7 @@ payment methods especially in Europe that you can quickly and easily integrate i
 == Changelog ==
 
 = 3.1.36 =
-* PP-23279: Security fix for shops using WooCommerce Subscriptions. The webhook handling of subscription orders is hardened: a Payrexx transaction now settles only the order it paid. A refund of the first subscription payment now also reaches the order it paid instead of the latest renewal.
+* PP-23279: Security fix for shops using WooCommerce Subscriptions. The webhook handling of subscription orders is hardened: a Payrexx transaction now settles only the order it paid.
 = 3.1.35 =
 * PP-23015: New setting "Order number as reference" (off by default). When enabled, the WooCommerce order number (e.g. from a sequential order number plugin) is sent to Payrexx as merchant reference instead of the internal order ID. Payments, subscription renewals and payment method changes are still assigned to the correct order. The new filter "payrexx_order_reference" allows customising the reference.
 = 3.1.34 =

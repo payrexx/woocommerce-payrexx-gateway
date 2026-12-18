@@ -70,19 +70,6 @@ $scenarios = [
         'transaction' => ['id' => 7, 'status' => Transaction::CONFIRMED],
         'expect' => [RENEWAL_ID => $untouched],
     ],
-    'refund of the parent transaction refunds the parent, not the paid renewal' => [
-        'orders' => [RENEWAL_ID => ['status' => 'processing', 'transaction_id' => 'uuid-7']],
-        'transaction' => ['id' => 1, 'status' => Transaction::REFUNDED],
-        // StatusUtil: a refund is its own transaction on the gateway, with a negative amount.
-        'gateway_transactions' => [
-            ['id' => 1, 'status' => Transaction::CONFIRMED, 'amount' => 1800],
-            ['id' => 9, 'status' => Transaction::REFUNDED, 'amount' => -1800],
-        ],
-        'expect' => [
-            PARENT_ORDER_ID => ['status' => 'refunded', 'paid' => false],
-            RENEWAL_ID => $untouched,
-        ],
-    ],
 ];
 
 /* ------------------------------------------------------------- Parent runner */

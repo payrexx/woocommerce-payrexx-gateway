@@ -148,7 +148,7 @@ class Dispatcher
                 $preAuthId = $transaction->getId();
             }
 
-            // PP-23279: one transaction settles one order. A replayed or refunded transaction
+            // PP-23279: one transaction settles one order. A replayed transaction
             // is processed on the order that already carries its uuid, not on the newest renewal.
             $transactionUuid = (string)$transaction->getUuid();
             $paidOrderId = $this->findOrderIdByTransactionUuid($transactionUuid);
