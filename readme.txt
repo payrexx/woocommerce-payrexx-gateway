@@ -4,7 +4,7 @@ Donate link: https://www.payrexx.com?ref=wordpress
 Tags: payment, e-commerce, credit card, payrexx, gateway
 Requires at least: 5.6
 Tested up to: 7.0
-Stable tag: 3.1.36
+Stable tag: 3.1.37
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,6 +66,8 @@ payment methods especially in Europe that you can quickly and easily integrate i
 
 == Upgrade Notice ==
 
+= 3.1.37 =
+* Minor update, no need to backup
 = 3.1.36 =
 * Security update, please update as soon as possible
 = 3.1.35 =
@@ -487,6 +489,8 @@ payment methods especially in Europe that you can quickly and easily integrate i
 
 == Changelog ==
 
+= 3.1.37 =
+* PP-22829: Subscriptions on manual renewal are switched to automatic renewal once the customer stores a payment method with the "allow recurring payments" checkbox ticked, either via "Change payment method" or by paying a due renewal. Before, the card was stored but the subscription stayed on manual renewal and was not charged.
 = 3.1.36 =
 * PP-23279: Security fix for shops using WooCommerce Subscriptions. The webhook handling of subscription orders is hardened: a Payrexx transaction now settles only the order it paid.
 = 3.1.35 =

@@ -2,6 +2,7 @@
 
 use PayrexxPaymentGateway\Helper\SubscriptionHelper;
 use PayrexxPaymentGateway\Helper\PaymentHelper;
+use PayrexxPaymentGateway\Service\OrderService;
 
 abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Base
 {
@@ -194,6 +195,13 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 			$charge_on_auth = !!$total_amount; // auto renewal.
 		}
 
+		$this->store_recurring_consent(
+			$isPaymentMethodChange
+				? array( wcs_get_subscription( $order_id ) )
+				: wcs_get_subscriptions_for_order( $order_id, array( 'order_type' => 'any' ) ),
+			! empty( $_POST[$allow_recurring_key] )
+		);
+
 		if ( $isPaymentMethodChange ) {
 			$charge_on_auth = false;
 			$pre_auth = true;
@@ -224,6 +232,25 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 		}
 
 		return $this->process_redirect( $gateway, $order, $isPaymentMethodChange );
+	}
+
+	/**
+	 * Remember whether the customer agreed to recurring payments. A payment method change stores the
+	 * card either way, so the webhook could not tell the difference (PP-22829).
+	 *
+	 * @param \WC_Subscription[] $subscriptions
+	 * @param bool $has_consent
+	 * @return void
+	 */
+	private function store_recurring_consent( array $subscriptions, bool $has_consent ): void {
+		foreach ( $subscriptions as $subscription ) {
+			if ( $has_consent ) {
+				$subscription->delete_meta_data( OrderService::RECURRING_DECLINED_META );
+			} else {
+				$subscription->update_meta_data( OrderService::RECURRING_DECLINED_META, 'yes' );
+			}
+			$subscription->save();
+		}
 	}
 
 	/**
