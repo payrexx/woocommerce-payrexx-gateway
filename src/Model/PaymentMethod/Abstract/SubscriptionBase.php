@@ -213,9 +213,7 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 		);
 
 		if ( ! $gateway ) {
-			return array(
-				'result' => 'failure',
-			);
+			return $this->gatewayCreationFailure();
 		}
 
 		if ( $subscription ) {

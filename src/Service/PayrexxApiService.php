@@ -109,6 +109,25 @@ class PayrexxApiService
 			$response = $payrexx->create($gateway);
 			return $response;
 		} catch (\Payrexx\PayrexxException $e) {
+			if (function_exists('wc_get_logger')) {
+				$rawMessage = trim($e->getMessage());
+				$detail = ((int) $e->getCode() === 0 && ctype_digit($rawMessage))
+					? 'cURL error ' . $rawMessage
+					: $rawMessage;
+				$reason = method_exists($e, 'getReason') ? trim((string) $e->getReason()) : '';
+				if ($reason !== '' && strpos($detail, $reason) === false) {
+					$detail = $detail !== '' ? $detail . ' (' . $reason . ')' : $reason;
+				}
+				wc_get_logger()->error(
+					sprintf(
+						'Payrexx gateway creation failed for order %d (code %s): %s',
+						(int) $order->get_id(),
+						(string) $e->getCode(),
+						$detail
+					),
+					['source' => 'payrexx']
+				);
+			}
 			return null;
 		}
 	}
