@@ -312,6 +312,11 @@ class FakeApiService
         ]);
         return $gateway;
     }
+
+    public function cancelOpenBills($gateway, $olderThan = PHP_INT_MAX)
+    {
+        return true;
+    }
 }
 
 $GLOBALS['px_test_orders'] = [];

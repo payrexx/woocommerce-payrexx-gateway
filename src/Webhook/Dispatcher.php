@@ -243,15 +243,53 @@ class Dispatcher
                 if ($orderGateway !== null && !$isOrderGatewayTransaction) {
                     $this->send_response('Transaction belongs to a previous gateway of this order, nothing to process');
                 }
+                // The payment page can be submitted more than once: the order stays payable with the other bill.
+                if ($orderGateway !== null
+                    && array_diff_key(StatusUtil::getOpenBillTransactions($orderGateway), [(int)$transaction->getId() => true])
+                ) {
+                    $this->send_response('Order has another open bill, nothing to process');
+                }
             }
 
             $this->order_service->handleTransactionStatus($order, $subscriptions, $newTransactionStatus, $transactionUuid, $preAuthId);
+            // A renewal order can carry the gateway id copied from its parent order.
+            if ($orderGateway !== null
+                && empty($subscriptions)
+                && ($isOrderGatewayTransaction || $orderGateway->getReferenceId() === $transaction->getReferenceId())
+            ) {
+                $this->cancel_duplicate_bills($order, $orderGateway, $transaction, $newTransactionStatus);
+            }
             $this->send_response('Success: Processed webhook response');
 
         } catch (Throwable $e) {
             // \Throwable, not \Exception: the SDK models declare typed properties, so an
             // API response missing uuid or id raises an \Error rather than an \Exception.
             throw new Exception('Error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * PP-23028: Payrexx creates another bill each time the payment page is submitted. A new bill replaces
+     * the older ones, and a paid order needs none of them any more.
+     *
+     * @param \WC_Order $order woocommerce order.
+     * @param Gateway $orderGateway current gateway of the order.
+     * @param Transaction $transaction fetched transaction.
+     * @param string $newTransactionStatus status after the reconciliation with the order total.
+     */
+    private function cancel_duplicate_bills($order, Gateway $orderGateway, Transaction $transaction, string $newTransactionStatus): void
+    {
+        $transactionId = (int)$transaction->getId();
+        if ($newTransactionStatus === Transaction::CONFIRMED) {
+            $cancelled = $this->payrexx_api_service->cancelOpenBills($orderGateway);
+        } elseif (isset(StatusUtil::getOpenBillTransactions($orderGateway)[$transactionId])) {
+            $cancelled = $this->payrexx_api_service->cancelOpenBills($orderGateway, $transactionId);
+        } else {
+            return;
+        }
+
+        if (!$cancelled) {
+            PaymentHelper::addCancelFailedNote($order);
         }
     }
 

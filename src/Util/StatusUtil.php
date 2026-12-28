@@ -4,6 +4,7 @@ namespace PayrexxPaymentGateway\Util;
 
 use Payrexx\Models\Response\Gateway;
 use Payrexx\Models\Response\Transaction;
+use PayrexxPaymentGateway\Webhook\Dispatcher;
 
 class StatusUtil
 {
@@ -22,6 +23,28 @@ class StatusUtil
             }
         }
         return ($amount / 100);
+    }
+
+    /**
+     * Waiting purchase on account transactions. Each one belongs to a bill the customer received.
+     *
+     * @param Gateway $gateway
+     * @return array[] transactions keyed by id.
+     */
+    public static function getOpenBillTransactions(Gateway $gateway): array
+    {
+        $openBills = [];
+        foreach ($gateway->getInvoices() ?? [] as $invoice) {
+            foreach ($invoice['transactions'] ?? [] as $transaction) {
+                if (($transaction['status'] ?? '') === Transaction::WAITING
+                    && ($transaction['payment']['brand'] ?? '') === Dispatcher::BRAND_BANK_TRANSFER
+                    && ($transaction['psp'] ?? '') === Dispatcher::PSP_NATIVE
+                ) {
+                    $openBills[(int)$transaction['id']] = $transaction;
+                }
+            }
+        }
+        return $openBills;
     }
 
     /**

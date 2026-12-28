@@ -4,11 +4,13 @@ namespace PayrexxPaymentGateway\Service;
 
 use Exception;
 use Payrexx\Communicator;
+use Payrexx\Models\Response\Gateway;
 use Payrexx\Models\Response\Transaction;
 use Payrexx\Payrexx;
 use Payrexx\PayrexxException;
 use PayrexxPaymentGateway\Util\AmountUtil;
 use PayrexxPaymentGateway\Util\BasketUtil;
+use PayrexxPaymentGateway\Util\StatusUtil;
 
 class PayrexxApiService
 {
@@ -195,6 +197,30 @@ class PayrexxApiService
 				// The call comes first so it runs for every waiting transaction.
 				$cancelled = $this->cancelTransaction( (int) ( $transaction['id'] ?? 0 ) ) && $cancelled;
 			}
+		}
+
+		return $cancelled;
+	}
+
+	/**
+	 * Cancel the open bills (purchase on account) of a gateway. Payrexx creates a bill per submit of
+	 * the payment page and keeps sending reminders for each of them.
+	 *
+	 * The API cancels a bill regardless of its payments, so only bills without any payment are touched.
+	 *
+	 * @param Gateway $gateway   fetched payrexx gateway.
+	 * @param int     $olderThan only cancel transactions with a lower id than this one.
+	 * @return bool false as soon as one bill could not be cancelled.
+	 * @throws PayrexxException
+	 */
+	public function cancelOpenBills( Gateway $gateway, int $olderThan = PHP_INT_MAX ): bool {
+		$cancelled = true;
+		foreach ( StatusUtil::getOpenBillTransactions( $gateway ) as $id => $transaction ) {
+			$payment_status = $transaction['payment']['invoicePaymentStatus'] ?? '';
+			if ( $id >= $olderThan || ! in_array( $payment_status, [ 'waiting', 'unpaid' ], true ) ) {
+				continue;
+			}
+			$cancelled = $this->cancelTransaction( $id ) && $cancelled;
 		}
 
 		return $cancelled;

@@ -44,12 +44,7 @@ class PaymentHelper
 				if ( ! $payrexxApiService->cancelWaitingTransactions( $gatewayId ) ) {
 					// Silence here would recreate the exact bug this guards against, with
 					// nothing left to diagnose it from.
-					$order->add_order_note(
-						__(
-							'Payrexx: an open transaction of this order could not be cancelled automatically. Please check the payment in the Payrexx backend.',
-							'woo-payrexx-gateway'
-						)
-					);
+					self::addCancelFailedNote( $order );
 				}
 				$payrexxApiService->deleteGatewayById( $gatewayId );
 			}
@@ -59,6 +54,15 @@ class PaymentHelper
 			header( "Location:" . wc_get_checkout_url() );
 			exit();
 		}
+	}
+
+	public static function addCancelFailedNote( WC_Order $order ): void {
+		$order->add_order_note(
+			__(
+				'Payrexx: an open transaction of this order could not be cancelled automatically. Please check the payment in the Payrexx backend.',
+				'woo-payrexx-gateway'
+			)
+		);
 	}
 
 	const ORDER_REFERENCE_META = 'payrexx_reference';
