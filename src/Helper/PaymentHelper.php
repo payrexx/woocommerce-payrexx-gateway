@@ -56,6 +56,24 @@ class PaymentHelper
 		}
 	}
 
+	/**
+	 * PP-23029: close the payment page of an earlier attempt, otherwise its bill stays open and is reminded
+	 * although the order is paid another way. Must run after the new gateway is stored on the order, so that
+	 * the webhook of the cancelled bill is recognised as outdated.
+	 *
+	 * @param WC_Order $order     woocommerce order.
+	 * @param int      $gatewayId replaced payrexx gateway id.
+	 * @return void
+	 */
+	public static function closeReplacedGateway( WC_Order $order, int $gatewayId ): void {
+		if ( ! $gatewayId ) {
+			return;
+		}
+		if ( ! WC_Payrexx_Gateway::getPayrexxApiService()->closeReplacedGateway( $gatewayId, self::buildOrderReference( $order ) ) ) {
+			self::addCancelFailedNote( $order );
+		}
+	}
+
 	public static function addCancelFailedNote( WC_Order $order ): void {
 		$order->add_order_note(
 			__(
@@ -76,14 +94,30 @@ class PaymentHelper
 	 * @return string
 	 */
 	public static function assignOrderReference( WC_Order $order ): string {
-		$prefix          = get_option( PAYREXX_CONFIGS_PREFIX . 'prefix' );
-		$orderId         = (string) $order->get_id();
-		$legacyReference = $orderId;
-		if ( $prefix ) {
-			$legacyReference = $prefix . '_' . $orderId;
+		$reference = self::buildOrderReference( $order );
+		if ( $reference === self::buildLegacyReference( $order ) ) {
+			return $reference;
 		}
 
-		$reference = $legacyReference;
+		$order->update_meta_data( self::ORDER_REFERENCE_META, $reference );
+		$order->save();
+		// Switches the webhook to the lookup that does not parse the reference, for good: orders and
+		// subscriptions created with such a reference must still resolve after the setting is turned off.
+		if ( get_option( PAYREXX_CONFIGS_PREFIX . self::ORDER_NUMBER_REFERENCE_USED ) !== 'yes' ) {
+			update_option( PAYREXX_CONFIGS_PREFIX . self::ORDER_NUMBER_REFERENCE_USED, 'yes', false );
+		}
+
+		return $reference;
+	}
+
+	private static function buildLegacyReference( WC_Order $order ): string {
+		$prefix = get_option( PAYREXX_CONFIGS_PREFIX . 'prefix' );
+		return $prefix ? $prefix . '_' . $order->get_id() : (string) $order->get_id();
+	}
+
+	private static function buildOrderReference( WC_Order $order ): string {
+		$prefix    = get_option( PAYREXX_CONFIGS_PREFIX . 'prefix' );
+		$reference = self::buildLegacyReference( $order );
 		if ( get_option( PAYREXX_CONFIGS_PREFIX . 'order_number_reference' ) === 'yes' ) {
 			$reference = (string) $order->get_order_number();
 			if ( $prefix ) {
@@ -95,18 +129,6 @@ class PaymentHelper
 		// The webhook rejects references that do not contain the prefix.
 		if ( $filteredReference !== '' && ( ! $prefix || strpos( $filteredReference, $prefix ) !== false ) ) {
 			$reference = $filteredReference;
-		}
-
-		if ( $reference === $legacyReference ) {
-			return $reference;
-		}
-
-		$order->update_meta_data( self::ORDER_REFERENCE_META, $reference );
-		$order->save();
-		// Switches the webhook to the lookup that does not parse the reference, for good: orders and
-		// subscriptions created with such a reference must still resolve after the setting is turned off.
-		if ( get_option( PAYREXX_CONFIGS_PREFIX . self::ORDER_NUMBER_REFERENCE_USED ) !== 'yes' ) {
-			update_option( PAYREXX_CONFIGS_PREFIX . self::ORDER_NUMBER_REFERENCE_USED, 'yes', false );
 		}
 
 		return $reference;
