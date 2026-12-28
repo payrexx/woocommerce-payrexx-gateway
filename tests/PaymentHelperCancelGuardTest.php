@@ -57,6 +57,11 @@ function get_option($name, $default = false)
     return '';
 }
 
+function add_query_arg($args, $url)
+{
+    return $url . '?' . http_build_query($args);
+}
+
 function wc_get_checkout_url()
 {
     return 'https://example.test/checkout';
@@ -89,9 +94,11 @@ class WC_Order
     private string $transaction_id;
     private int $gateway_id;
     private string $date;
+    private int $id;
 
     public function __construct($order_id = 0)
     {
+        $this->id = (int) $order_id;
         $cfg = $GLOBALS['px_wc_order_cfg'] ?? [];
         $this->status = $cfg['status'] ?? 'pending';
         $this->transaction_id = $cfg['transaction_id'] ?? '';
@@ -103,7 +110,7 @@ class WC_Order
 
     public function get_id()
     {
-        return 42;
+        return $this->id;
     }
 
     public function get_status()
@@ -119,6 +126,11 @@ class WC_Order
     public function get_meta($key, $single = true)
     {
         return $key === 'payrexx_gateway_id' ? $this->gateway_id : '';
+    }
+
+    public function get_checkout_payment_url()
+    {
+        return 'https://example.test/order-pay';
     }
 
     public function get_date_created()
@@ -231,8 +243,8 @@ function runHandleError(array $orderCfg, bool $live, bool $cancelResult = true):
     $GLOBALS['px_last_order'] = null;
 
     $date = $orderCfg['date'] ?? '2026-08-25 10:00:00';
-    $_GET['order_id'] = 42;
-    $_GET['order_hash'] = ($orderCfg['hash'] ?? null) ?? hash('sha256', AUTH_SALT . $date);
+    $_GET['order_id'] = $orderCfg['id'] ?? 42;
+    $_GET['order_hash'] = ($orderCfg['hash'] ?? null) ?? hash('sha256', AUTH_SALT . '42|' . $date);
 
     \PayrexxPaymentGateway\Helper\PaymentHelper::handleError();
 
@@ -321,6 +333,33 @@ test('cancel cleanup failure => order note added', function () {
 });
 
 // Replay protection: a wrong hash is ignored before anything happens.
+test('order_hash of another order created in the same second => no transition, no Payrexx call', function () {
+    $r = runHandleError(['status' => 'pending', 'id' => 43], false);
+    assertSame(null, $r['order']->updated_status, 'order status');
+    assertSame([], $r['calls'], 'api calls');
+});
+
+test('order_hash of a link created before the order id was part of it => no transition, no Payrexx call', function () {
+    $r = runHandleError(['status' => 'pending', 'hash' => hash('sha256', AUTH_SALT . '2026-08-25 10:00:00')], false);
+    assertSame(null, $r['order']->updated_status, 'order status');
+    assertSame([], $r['calls'], 'api calls');
+});
+
+test('order_hash that is not a string => no transition, no Payrexx call', function () {
+    $r = runHandleError(['status' => 'pending', 'hash' => ['x']], false);
+    assertSame(null, $r['order']->updated_status, 'order status');
+    assertSame([], $r['calls'], 'api calls');
+});
+
+test('cancel url of an order is accepted for this order only', function () {
+    $GLOBALS['px_wc_order_cfg'] = [];
+    parse_str(parse_url(\PayrexxPaymentGateway\Helper\PaymentHelper::getCancelUrl(new WC_Order(42)), PHP_URL_QUERY), $query);
+    $own = runHandleError(['status' => 'pending', 'hash' => $query['order_hash']], false);
+    $other = runHandleError(['status' => 'pending', 'hash' => $query['order_hash'], 'id' => 43], false);
+    assertSame('cancelled', $own['order']->updated_status, 'own order');
+    assertSame(null, $other['order']->updated_status, 'other order');
+});
+
 test('invalid order_hash => early return, no transition, no Payrexx call at all', function () {
     $r = runHandleError(['status' => 'pending', 'transaction_id' => '', 'hash' => 'wrong'], live: false);
     // handleError builds a WC_Order for the hash check, but must bail before touching it.
