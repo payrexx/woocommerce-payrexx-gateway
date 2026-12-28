@@ -1,4 +1,8 @@
 jQuery(function ($) {
+    // Login window opened by the connect button and the origin it was opened on
+    let connectWindow = null;
+    let connectOrigin = null;
+
     // Handle "Connect" button click
     $('#payrexx-connect-button').on('click', function () {
 
@@ -7,6 +11,8 @@ jQuery(function ($) {
         const platformUrl = $('#payrexx_configs_platform').val();
 
         let popup = createPopup(platformUrl);
+        connectWindow = popup;
+        connectOrigin = new URL(getLoginUrl(platformUrl)).origin;
 
         // Check if the popup is closed manually (i.e., without receiving a message)
         let popupCheck;
@@ -25,6 +31,11 @@ jQuery(function ($) {
 
     // Receive postMessage from popup
     window.addEventListener('message', function (event) {
+        // Only the login window opened above may send the credentials
+        if (!connectWindow || event.source !== connectWindow || event.origin !== connectOrigin) {
+            return;
+        }
+
         if (!event.data || !event.data.instance) {
             return;
         }
@@ -64,6 +75,8 @@ jQuery(function ($) {
     });
 });
 
+const getLoginUrl = (platformUrl) => `https://login.${platformUrl}?action=connect&plugin_id=1`;
+
 const createPopup = (platformUrl) => {
     const popupWidth = 900;
     const popupHeight = 900;
@@ -80,6 +93,5 @@ const createPopup = (platformUrl) => {
     const top = dualScreenTop + (height - popupHeight) / 2;
 
     const params = `width=${popupWidth},height=${popupHeight},top=${top},left=${left},resizable=no,scrollbars=yes`
-    const url = `https://login.${platformUrl}?action=connect&plugin_id=1`;
-    return window.open(url, 'Connect Payrexx', params);
+    return window.open(getLoginUrl(platformUrl), 'Connect Payrexx', params);
 }

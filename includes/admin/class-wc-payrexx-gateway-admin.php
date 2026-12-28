@@ -123,7 +123,7 @@ class WC_Payrexx_Gateway_Admin {
                 'wc-payrexx-gateway-admin-connect-button',
                 plugins_url( 'assets/js/connectPayrexx.js', $this->plugin_file ),
                 array( 'jquery' ),
-                '1.0',
+                '1.1',
                 true
         );
 
