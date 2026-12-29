@@ -495,6 +495,7 @@ payment methods especially in Europe that you can quickly and easily integrate i
 * PP-23510: Improved permission check when saving and validating the API credentials.
 * PP-23282: The cancel link is bound to its order.
 * PP-23028, PP-23029: Purchase on account: duplicate open bills of an order, and open bills of an order that is placed again, are cancelled.
+* PP-23029: An order switched to another payment method is no longer cancelled by the old payment page.
 = 3.1.36 =
 * PP-23279: Security fix for shops using WooCommerce Subscriptions. The webhook handling of subscription orders is hardened: a Payrexx transaction now settles only the order it paid.
 = 3.1.35 =
