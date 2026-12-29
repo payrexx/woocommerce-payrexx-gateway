@@ -4,14 +4,24 @@ namespace PayrexxPaymentGateway\Service;
 
 use Exception;
 use Payrexx\Communicator;
+use Payrexx\Models\Response\Gateway;
 use Payrexx\Models\Response\Transaction;
 use Payrexx\Payrexx;
 use Payrexx\PayrexxException;
 use PayrexxPaymentGateway\Util\AmountUtil;
 use PayrexxPaymentGateway\Util\BasketUtil;
+use PayrexxPaymentGateway\Util\StatusUtil;
+use PayrexxPaymentGateway\Webhook\Dispatcher;
 
 class PayrexxApiService
 {
+	private const DEAD_STATUSES = [
+		Transaction::CANCELLED,
+		Transaction::EXPIRED,
+		Transaction::DECLINED,
+		Transaction::ERROR,
+	];
+
 	private $instance;
 	private $apiKey;
 	private $platform;
@@ -146,15 +156,9 @@ class PayrexxApiService
 			return true;
 		}
 
-		$deadStatuses = [
-			Transaction::CANCELLED,
-			Transaction::EXPIRED,
-			Transaction::DECLINED,
-			Transaction::ERROR,
-		];
 		foreach ( $gateway->getInvoices() ?? [] as $invoice ) {
 			foreach ( $invoice['transactions'] ?? [] as $transaction ) {
-				if ( ! in_array( $transaction['status'] ?? '', $deadStatuses, true ) ) {
+				if ( ! in_array( $transaction['status'] ?? '', self::DEAD_STATUSES, true ) ) {
 					return true;
 				}
 			}
@@ -198,6 +202,77 @@ class PayrexxApiService
 		}
 
 		return $cancelled;
+	}
+
+	/**
+	 * Cancel the open bills (purchase on account) of a gateway. Payrexx creates a bill per submit of
+	 * the payment page and keeps sending reminders for each of them.
+	 *
+	 * The API cancels a bill regardless of its payments, so only bills without any payment are touched.
+	 *
+	 * @param Gateway $gateway   fetched payrexx gateway.
+	 * @param int     $olderThan only cancel transactions with a lower id than this one.
+	 * @return bool false as soon as one bill could not be cancelled.
+	 * @throws PayrexxException
+	 */
+	public function cancelOpenBills( Gateway $gateway, int $olderThan = PHP_INT_MAX ): bool {
+		$cancelled = true;
+		foreach ( StatusUtil::getOpenBillTransactions( $gateway ) as $id => $transaction ) {
+			if ( $id < $olderThan && $this->isUnpaidBill( $transaction ) ) {
+				$cancelled = $this->cancelTransaction( $id ) && $cancelled;
+			}
+		}
+
+		return $cancelled;
+	}
+
+	/**
+	 * Close a gateway that was replaced by a new one: cancel its open bills and delete it, so that no
+	 * further bill can be created on the old payment page. A gateway with a payment, or one that may
+	 * still get one, is kept, just like a gateway on which no bill can be created.
+	 *
+	 * @param int    $gatewayId payrexx gateway id.
+	 * @param string $reference reference of the order. A renewal order can carry the gateway id copied from
+	 *                          its parent order, whose bill must not be touched.
+	 * @return bool false if an open bill may be left.
+	 * @throws PayrexxException
+	 */
+	public function closeReplacedGateway( int $gatewayId, string $reference ): bool {
+		try {
+			$gateway = $this->getPayrexxGateway( $gatewayId );
+		} catch ( Exception $e ) {
+			// Already deleted after an aborted payment.
+			return 404 === $e->getCode();
+		}
+
+		if ( $gateway->getReferenceId() !== $reference ) {
+			return true;
+		}
+
+		$pm = array_filter( (array) $gateway->getPm() );
+		if ( $pm && ! in_array( Dispatcher::BRAND_BANK_TRANSFER, $pm, true ) ) {
+			return true;
+		}
+
+		if ( ! $this->cancelOpenBills( $gateway ) ) {
+			return false;
+		}
+
+		$open_bills = StatusUtil::getOpenBillTransactions( $gateway );
+		foreach ( $gateway->getInvoices() ?? [] as $invoice ) {
+			foreach ( $invoice['transactions'] ?? [] as $transaction ) {
+				$is_cancelled_bill = isset( $open_bills[ (int) $transaction['id'] ] ) && $this->isUnpaidBill( $transaction );
+				if ( ! $is_cancelled_bill && ! in_array( $transaction['status'] ?? '', self::DEAD_STATUSES, true ) ) {
+					return true;
+				}
+			}
+		}
+
+		return $this->deleteGatewayById( $gatewayId );
+	}
+
+	private function isUnpaidBill( array $transaction ): bool {
+		return in_array( $transaction['payment']['invoicePaymentStatus'] ?? '', [ 'waiting', 'unpaid' ], true );
 	}
 
     /**
@@ -302,7 +377,7 @@ class PayrexxApiService
 			$payrexxGateway = $payrexx->getOne($gateway);
 			return $payrexxGateway;
 		} catch (\Payrexx\PayrexxException $e) {
-			throw new \Exception('No gateway found by ID: '. $gatewayId);
+			throw new \Exception('No gateway found by ID: '. $gatewayId, $e->getCode());
 		}
 	}
 

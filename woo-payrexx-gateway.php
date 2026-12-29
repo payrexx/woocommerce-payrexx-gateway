@@ -235,6 +235,16 @@ if (! class_exists( 'WC_Payrexx_Gateway' ))
 			);
 
 			add_action(
+				'woocommerce_order_status_changed',
+				[
+					$this,
+					'payrexx_close_gateway_on_method_change'
+				],
+				10,
+				4
+			);
+
+			add_action(
 				'payrexx_unpaid_order_timeout_event',
 				[
 					$this,
@@ -329,10 +339,23 @@ if (! class_exists( 'WC_Payrexx_Gateway' ))
 			}
 		}
 
+		/**
+		 * The order was placed again with a payment method of another plugin.
+		 */
+		public function payrexx_close_gateway_on_method_change( $order_id, $old_status, $new_status, $order ) {
+			if ( in_array( $old_status, [ OrderService::WC_STATUS_PENDING, OrderService::WC_STATUS_FAILED, OrderService::WC_STATUS_CANCELLED ], true )
+				&& in_array( $new_status, [ OrderService::WC_STATUS_ONHOLD, OrderService::WC_STATUS_PROCESSING, OrderService::WC_STATUS_COMPLETED ], true )
+				&& ! self::getOrderService()->isPayrexxOrder( $order )
+			) {
+				PaymentHelper::closeReplacedGateway( $order, intval( $order->get_meta( 'payrexx_gateway_id', true ) ) );
+			}
+		}
+
 		public function payrexx_auto_cancel_unpaid_order( $order_id ) {
 			$order = wc_get_order( $order_id );
 
-			if ( ! $order ) {
+			// The payment may still be open at another plugin the customer switched to.
+			if ( ! $order || ! self::getOrderService()->isPayrexxOrder( $order ) ) {
 				return;
 			}
 

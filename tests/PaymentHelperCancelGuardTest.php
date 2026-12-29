@@ -123,6 +123,11 @@ class WC_Order
         return $this->transaction_id;
     }
 
+    public function get_payment_method()
+    {
+        return 'payrexx_visa';
+    }
+
     public function get_meta($key, $single = true)
     {
         return $key === 'payrexx_gateway_id' ? $this->gateway_id : '';

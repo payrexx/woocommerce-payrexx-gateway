@@ -8,6 +8,10 @@ declare(strict_types=1);
  * must not cancel/fail the order, but a stale webhook in which money moved must still be
  * processed exactly as before.
  *
+ * PP-23028 — Payrexx creates another purchase on account bill each time the payment page is
+ * submitted: a new bill replaces the older ones, a paid order needs none of them any more, and
+ * a cancelled duplicate must not cancel the order.
+ *
  * Drives the REAL Dispatcher + OrderService with WP/Payrexx stubs (no PHPUnit in this
  * plugin). send_response() ends with die, so every scenario runs in its own child process
  * and reports the outcome from a shutdown function.
@@ -25,6 +29,17 @@ require __DIR__ . '/../vendor/autoload.php';
 const CURRENT_GATEWAY_ID = 200;
 const CURRENT_TRANSACTION_ID = 2;
 const STALE_TRANSACTION_ID = 1;
+
+function bill(int $id, string $status = Transaction::WAITING, string $billStatus = 'waiting', array $override = []): array
+{
+    return $override + [
+        'id' => $id,
+        'status' => $status,
+        'amount' => 1800,
+        'psp' => 'Native_PSP',
+        'payment' => ['brand' => 'bank-transfer', 'invoicePaymentStatus' => $billStatus],
+    ];
+}
 
 $scenarios = [
     'stale confirmed, order pending' => [
@@ -104,10 +119,22 @@ $scenarios = [
         'transaction' => ['status' => Transaction::EXPIRED],
         'expect' => ['message' => 'Success: Processed webhook response', 'status' => 'cancelled'],
     ],
-    'stored gateway not fetchable, expired' => [
-        'gateway_fetch_fails' => true,
+    'stored gateway deleted, expired' => [
+        'gateway_fetch_error' => 404,
         'transaction' => ['status' => Transaction::EXPIRED],
         'expect' => ['message' => 'Success: Processed webhook response', 'status' => 'cancelled'],
+    ],
+    'API not reachable, duplicate bill cancelled' => [
+        'gateway_fetch_error' => 0,
+        'order' => ['status' => 'on-hold'],
+        'transaction' => ['status' => Transaction::CANCELLED],
+        'expect' => ['message' => 'Error: Gateway of the order could not be loaded, order is not cancelled', 'status' => null],
+    ],
+    'API not reachable, confirmed' => [
+        'gateway_fetch_error' => 500,
+        'order' => ['status' => 'on-hold'],
+        'transaction' => ['status' => Transaction::CONFIRMED],
+        'expect' => ['message' => 'Success: Processed webhook response', 'paid' => true],
     ],
     'subscription renewal charged via pre-authorization, confirmed' => [
         'subscription' => true,
@@ -135,6 +162,103 @@ $scenarios = [
         'order' => ['reference' => 'R-2026_0007'],
         'transaction' => ['status' => Transaction::CONFIRMED, 'id' => CURRENT_TRANSACTION_ID],
         'expect' => ['message' => 'Order no longer exists, nothing to process', 'paid' => false],
+    ],
+    'single bill, waiting' => [
+        'transaction' => bill(2),
+        'gateway_transactions' => [bill(2)],
+        'expect' => ['status' => 'on-hold', 'cancelled' => []],
+    ],
+    'single bill, paid' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(2, Transaction::CONFIRMED, 'paid'),
+        'gateway_transactions' => [bill(2, Transaction::CONFIRMED, 'paid')],
+        'expect' => ['paid' => true, 'cancelled' => []],
+    ],
+    'second bill, waiting: older bill is cancelled' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(3),
+        'gateway_transactions' => [bill(2), bill(3)],
+        'expect' => ['status' => null, 'cancelled' => [2]],
+    ],
+    'webhook of the first bill arrives after the second bill' => [
+        'transaction' => bill(2),
+        'gateway_transactions' => [bill(2), bill(3)],
+        'expect' => ['status' => 'on-hold', 'cancelled' => []],
+    ],
+    'second bill paid: first bill is cancelled' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(3, Transaction::CONFIRMED, 'paid'),
+        'gateway_transactions' => [bill(2), bill(3, Transaction::CONFIRMED, 'paid')],
+        'expect' => ['paid' => true, 'cancelled' => [2]],
+    ],
+    'first bill paid: second bill is cancelled' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(2, Transaction::CONFIRMED, 'paid'),
+        'gateway_transactions' => [bill(2, Transaction::CONFIRMED, 'paid'), bill(3)],
+        'expect' => ['paid' => true, 'cancelled' => [3]],
+    ],
+    'bill of a previous gateway paid: current bill is cancelled' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(1, Transaction::CONFIRMED, 'paid'),
+        'gateway_transactions' => [bill(3)],
+        'expect' => ['paid' => true, 'cancelled' => [3]],
+    ],
+    'gateway belongs to another order: its bill is kept' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(1, Transaction::CONFIRMED, 'paid'),
+        'gateway_reference' => '41',
+        'gateway_transactions' => [bill(3)],
+        'expect' => ['paid' => true, 'cancelled' => []],
+    ],
+    'partial payment: no bill is cancelled' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(4, Transaction::CONFIRMED, 'partially-paid', ['amount' => 900]),
+        'gateway_transactions' => [
+            bill(2, Transaction::WAITING, 'partially-paid', ['amount' => 900]),
+            bill(4, Transaction::CONFIRMED, 'partially-paid', ['amount' => 900]),
+            bill(3),
+        ],
+        'expect' => ['paid' => false, 'cancelled' => []],
+    ],
+    'older bill already partially paid or paid: kept' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(4),
+        'gateway_transactions' => [
+            bill(1, Transaction::WAITING, 'paid'),
+            bill(2, Transaction::WAITING, 'partially-paid'),
+            bill(3, Transaction::CONFIRMED, 'paid'),
+            bill(4),
+        ],
+        'expect' => ['cancelled' => []],
+    ],
+    'waiting transaction of another payment method: kept' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(3),
+        'gateway_transactions' => [
+            bill(1, Transaction::WAITING, '', ['payment' => ['brand' => 'crypto']]),
+            bill(2, Transaction::WAITING, 'waiting', ['psp' => 'Invoice']),
+            bill(3),
+        ],
+        'expect' => ['cancelled' => []],
+    ],
+    'older bill cannot be cancelled: note on the order' => [
+        'order' => ['status' => 'on-hold'],
+        'cancel_fails' => true,
+        'transaction' => bill(3),
+        'gateway_transactions' => [bill(2), bill(3)],
+        'expect' => ['cancelled' => [2], 'notes' => 1],
+    ],
+    'duplicate bill cancelled: order stays on hold' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(2, Transaction::CANCELLED, 'unpaid'),
+        'gateway_transactions' => [bill(2, Transaction::CANCELLED, 'unpaid'), bill(3)],
+        'expect' => ['message' => 'Order has another open bill, nothing to process', 'status' => null, 'cancelled' => []],
+    ],
+    'last open bill cancelled: order is cancelled' => [
+        'order' => ['status' => 'on-hold'],
+        'transaction' => bill(3, Transaction::CANCELLED, 'unpaid'),
+        'gateway_transactions' => [bill(2, Transaction::CANCELLED, 'unpaid'), bill(3, Transaction::CANCELLED, 'unpaid')],
+        'expect' => ['status' => 'cancelled', 'cancelled' => []],
     ],
 ];
 
@@ -281,6 +405,7 @@ if (!empty($scenario['subscription'])) {
 
 require __DIR__ . '/../src/Helper/PaymentHelper.php';
 require __DIR__ . '/../src/Service/OrderService.php';
+require __DIR__ . '/../src/Service/PayrexxApiService.php';
 require __DIR__ . '/../src/Util/AmountUtil.php';
 require __DIR__ . '/../src/Util/StatusUtil.php';
 require __DIR__ . '/../src/Webhook/Dispatcher.php';
@@ -295,6 +420,7 @@ class FakeOrder extends WC_Order
 {
     public ?string $updated_status = null;
     public bool $paid = false;
+    public int $notes = 0;
 
     public function __construct(
         private string $status,
@@ -350,6 +476,7 @@ class FakeOrder extends WC_Order
 
     public function add_order_note($note)
     {
+        $this->notes++;
     }
 
     public function update_status($status, $note = '')
@@ -363,27 +490,36 @@ class FakeOrder extends WC_Order
     }
 }
 
-class FakeApiService
+class FakeApiService extends \PayrexxPaymentGateway\Service\PayrexxApiService
 {
+    public array $cancelled = [];
+
     public function __construct(
         private Transaction $transaction,
-        private bool $gatewayFetchFails,
+        private ?int $gatewayFetchError,
         private array $gatewayTransactions
     ) {
     }
 
-    public function getPayrexxTransaction($id)
+    protected function cancelTransaction(int $transactionId): bool
+    {
+        $this->cancelled[] = $transactionId;
+        return empty($GLOBALS['scenario']['cancel_fails']);
+    }
+
+    public function getPayrexxTransaction(int $id): ?Transaction
     {
         return $this->transaction;
     }
 
     public function getPayrexxGateway($gatewayId)
     {
-        if ($this->gatewayFetchFails) {
-            throw new Exception('No gateway found by ID: ' . $gatewayId);
+        if ($this->gatewayFetchError !== null) {
+            throw new Exception('No gateway found by ID: ' . $gatewayId, $this->gatewayFetchError);
         }
 
         $gateway = new \Payrexx\Models\Response\Gateway();
+        $gateway->setReferenceId($GLOBALS['scenario']['gateway_reference'] ?? '42');
         $gateway->setInvoices([
             ['transactions' => $this->gatewayTransactions],
         ]);
@@ -438,18 +574,21 @@ register_shutdown_function(function () {
         'message' => $GLOBALS['px_test_response'] ?? null,
         'status' => $order->updated_status,
         'paid' => $order->paid,
+        'notes' => $order->notes,
+        'cancelled' => $GLOBALS['px_test_api']->cancelled,
     ]) . "\n";
 });
 
-$dispatcher = new Dispatcher(
-    new FakeApiService(
-        $transaction,
-        $scenario['gateway_fetch_fails'] ?? false,
-        $scenario['gateway_transactions'] ?? [
-            ['id' => CURRENT_TRANSACTION_ID, 'status' => Transaction::WAITING, 'amount' => 1800],
-        ]
-    ),
-    new OrderService(),
-    ''
+$GLOBALS['px_test_api'] = new FakeApiService(
+    $transaction,
+    $scenario['gateway_fetch_error'] ?? null,
+    $scenario['gateway_transactions'] ?? [
+        ['id' => CURRENT_TRANSACTION_ID, 'status' => Transaction::WAITING, 'amount' => 1800],
+    ]
 );
-$dispatcher->check_webhook_response();
+$dispatcher = new Dispatcher($GLOBALS['px_test_api'], new OrderService(), '');
+try {
+    $dispatcher->check_webhook_response();
+} catch (Exception $e) {
+    $GLOBALS['px_test_response'] = $e->getMessage();
+}
