@@ -28,7 +28,7 @@ class PaymentHelper
 
 		// A sibling attempt on the same gateway may have paid; don't cancel on redirect while
 		// a live transaction exists - let the webhook settle it (PP-20477).
-		if ( ! $payrexxApiService->gatewayHasLiveTransaction( $gatewayId ) ) {
+		if ( ! self::isReplacedPaymentPage( $order ) && ! $payrexxApiService->gatewayHasLiveTransaction( $gatewayId ) ) {
 			// Subscription orders: 'failed' keeps the WCS subscription on-hold instead of cancelling it permanently.
 			$order_status = $orderService->orderContainsSubscription( $order )
 				? OrderService::WC_STATUS_FAILED
@@ -84,6 +84,7 @@ class PaymentHelper
 	}
 
 	const ORDER_REFERENCE_META = 'payrexx_reference';
+	const REPLACED_GATEWAY_META = 'payrexx_replaced_gateway_id';
 	const ORDER_NUMBER_REFERENCE_USED = 'order_number_reference_used';
 
 	/**
@@ -136,10 +137,24 @@ class PaymentHelper
 
 	public static function getCancelUrl( WC_Order $order ): string  {
 		return add_query_arg([
-			'payrexx_error' => '1',
-			'order_id'      => $order->get_id(),
-			'order_hash'    => self::getOrderTimeHash( $order )
+			'payrexx_error'    => '1',
+			'order_id'         => $order->get_id(),
+			'order_hash'       => self::getOrderTimeHash( $order ),
+			// The id of the new gateway is not known yet, the one it replaces identifies it as well.
+			'payrexx_replaces' => intval( $order->get_meta( 'payrexx_gateway_id', true ) ),
 		], $order->get_checkout_payment_url() );
+	}
+
+	/**
+	 * PP-23029: a closed payment page redirects to its cancel url as well. That must not cancel the order,
+	 * which is paid on the newer page. Pages opened before this parameter existed are treated as current.
+	 *
+	 * @param WC_Order $order woocommerce order.
+	 * @return bool
+	 */
+	private static function isReplacedPaymentPage( WC_Order $order ): bool {
+		return isset( $_GET['payrexx_replaces'] )
+			&& intval( $_GET['payrexx_replaces'] ) !== intval( $order->get_meta( self::REPLACED_GATEWAY_META, true ) );
 	}
 
 	private static function getOrderTimeHash( WC_Order $order ): string {
