@@ -47,13 +47,13 @@ function wcs_is_manual_renewal_required()
 
 function wcs_get_subscription($id)
 {
-    return $GLOBALS['px_subscription'];
+    return new WC_Subscription($id);
 }
 
 function wcs_get_subscriptions_for_order($order, $args = [])
 {
     // The order is a renewal, so it is not the parent order of the subscription.
-    return $args['order_type'] === 'parent' ? [] : [$GLOBALS['px_subscription']];
+    return $args['order_type'] === 'parent' ? [] : [new WC_Subscription(SUBSCRIPTION_ID)];
 }
 
 function wc_get_payment_gateway_by_order($order)
@@ -89,7 +89,7 @@ class WC_Order
 
     public function get_total($context = 'view')
     {
-        return '18.00';
+        return $GLOBALS['px_total'];
     }
 
     public function get_meta($key, $single = true)
@@ -107,6 +107,10 @@ class WC_Order
         unset($this->meta[$key]);
     }
 
+    public function payment_complete()
+    {
+    }
+
     public function get_payment_method()
     {
         return $GLOBALS['px_payment_method'];
@@ -117,10 +121,32 @@ class WC_Order
     }
 }
 
+/**
+ * $GLOBALS['px_subscription'] is the stored subscription. Every other instance is a copy, and save()
+ * writes all its values back, like the order tables (HPOS) do. An outdated instance overwrites newer values.
+ */
 class WC_Subscription extends WC_Order
 {
     public bool $manual = true;
     public array $notes = [];
+
+    public function __construct(int $id = 0)
+    {
+        parent::__construct($id);
+        $this->copy($GLOBALS['px_subscription'] ?? $this, $this);
+    }
+
+    public function save()
+    {
+        $this->copy($this, $GLOBALS['px_subscription']);
+    }
+
+    private function copy(WC_Subscription $from, WC_Subscription $to): void
+    {
+        $to->manual = $from->manual;
+        $to->meta = $from->meta;
+        $to->notes = $from->notes;
+    }
 
     public function get_requires_manual_renewal()
     {
@@ -184,6 +210,8 @@ abstract class WC_Payrexx_Gateway_Base
 
     public function process_redirect($gateway, $order, $isPaymentMethodChange): array
     {
+        // The real method redirects and exits here on a payment method change.
+        $GLOBALS['px_exited'] = $isPaymentMethodChange;
         return ['result' => 'success'];
     }
 }
@@ -223,19 +251,43 @@ function setUp(array $meta = []): WC_Subscription
     $GLOBALS['px_shop_manual_only'] = false;
     $GLOBALS['px_gateway_supports'] = true;
     $GLOBALS['px_payment_method'] = 'payrexx_visa';
+    $GLOBALS['px_total'] = '18.00';
+    $GLOBALS['px_subscription'] = null;
     $subscription = new WC_Subscription(SUBSCRIPTION_ID);
     $subscription->meta = $meta;
     $GLOBALS['px_subscription'] = $subscription;
     return $subscription;
 }
 
-function pay(bool $isChange, bool $checkbox): void
+/**
+ * @param bool $otherMethod the customer switches to another payment method, e.g. from Visa to Mastercard.
+ */
+function pay(bool $isChange, bool $checkbox, bool $otherMethod = false): void
 {
+    // WooCommerce Subscriptions stores another payment method before process_payment() and
+    // sets the subscription to automatic renewal there (WC_Subscription::set_payment_method()).
+    if ($otherMethod) {
+        $GLOBALS['px_subscription']->manual = false;
+    }
+    $GLOBALS['px_exited'] = false;
     $_GET = $isChange ? ['change_payment_method' => (string) SUBSCRIPTION_ID] : [];
     $_POST = $checkbox ? ['payrexx-allow-recurring-payrexx_visa' => '1'] : [];
     // The pay link of a renewal puts the subscription product into the cart.
-    $GLOBALS['px_cart'] = (object) ['cart_contents' => $isChange ? [] : [['data' => new stdClass()]]];
+    $GLOBALS['px_cart'] = new class ($isChange ? [] : [['data' => new stdClass()]]) {
+        public function __construct(public array $cart_contents)
+        {
+        }
+
+        public function empty_cart()
+        {
+        }
+    };
     (new VisaGateway())->process_payment($isChange ? SUBSCRIPTION_ID : RENEWAL_ID);
+
+    // When process_payment() returns, WooCommerce Subscriptions sets the subscription to automatic renewal.
+    if ($isChange && !$GLOBALS['px_exited']) {
+        $GLOBALS['px_subscription']->manual = false;
+    }
 }
 
 function webhook(string $status, int $transactionId = 900): void
@@ -284,6 +336,33 @@ check('change without checkbox stays manual', true, $subscription->manual);
 pay(true, true);
 webhook(Transaction::AUTHORIZED, 901);
 check('later change with checkbox switches to automatic', false, $subscription->manual);
+
+$subscription = setUp();
+pay(true, false, true);
+check('other method without checkbox: manual before the card is stored', true, $subscription->manual);
+webhook(Transaction::AUTHORIZED);
+check('other method without checkbox: manual once the card is stored', true, $subscription->manual);
+
+$subscription = setUp();
+pay(true, true, true);
+webhook(Transaction::AUTHORIZED);
+check('other method with checkbox: automatic', false, $subscription->manual);
+
+$subscription = setUp();
+$GLOBALS['px_total'] = '0.00';
+pay(true, false, true);
+check('last order with amount 0, change without checkbox: manual', true, $subscription->manual);
+
+$subscription = setUp();
+$subscription->manual = false;
+pay(true, true);
+webhook(Transaction::AUTHORIZED);
+check('automatic subscription, new card with checkbox: stays automatic', false, $subscription->manual);
+
+$subscription = setUp();
+$subscription->manual = false;
+pay(false, false);
+check('automatic subscription, pay link without checkbox: stays automatic', false, $subscription->manual);
 
 $subscription = setUp();
 pay(true, true);

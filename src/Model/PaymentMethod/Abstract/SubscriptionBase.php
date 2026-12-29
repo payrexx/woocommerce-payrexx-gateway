@@ -182,7 +182,7 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 				}
 			}
 			// In case of manual subscription and no amount, the order is completed.
-			if ( ! $total_amount ) {
+			if ( ! $total_amount && ! $isPaymentMethodChange ) {
 				$order->payment_complete();
 				WC()->cart->empty_cart();
 				return array(
@@ -195,11 +195,17 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 			$charge_on_auth = !!$total_amount; // auto renewal.
 		}
 
+		if ( $isPaymentMethodChange ) {
+			// Use one instance from here on: saving an outdated one would overwrite the renewal setting.
+			$subscription = wcs_get_subscription( $order_id );
+		}
+
 		$this->store_recurring_consent(
 			$isPaymentMethodChange
-				? array( wcs_get_subscription( $order_id ) )
+				? array( $subscription )
 				: wcs_get_subscriptions_for_order( $order_id, array( 'order_type' => 'any' ) ),
-			! empty( $_POST[$allow_recurring_key] )
+			! empty( $_POST[$allow_recurring_key] ),
+			$isPaymentMethodChange
 		);
 
 		if ( $isPaymentMethodChange ) {
@@ -238,16 +244,23 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 	 * Remember whether the customer agreed to recurring payments. A payment method change stores the
 	 * card either way, so the webhook could not tell the difference (PP-22829).
 	 *
+	 * On a change to another payment method, WooCommerce Subscriptions has already switched the
+	 * subscription to automatic renewal at this point. Without consent, this is reverted.
+	 *
 	 * @param \WC_Subscription[] $subscriptions
 	 * @param bool $has_consent
+	 * @param bool $is_payment_method_change
 	 * @return void
 	 */
-	private function store_recurring_consent( array $subscriptions, bool $has_consent ): void {
+	private function store_recurring_consent( array $subscriptions, bool $has_consent, bool $is_payment_method_change ): void {
 		foreach ( $subscriptions as $subscription ) {
 			if ( $has_consent ) {
 				$subscription->delete_meta_data( OrderService::RECURRING_DECLINED_META );
 			} else {
 				$subscription->update_meta_data( OrderService::RECURRING_DECLINED_META, 'yes' );
+				if ( $is_payment_method_change ) {
+					$subscription->set_requires_manual_renewal( true );
+				}
 			}
 			$subscription->save();
 		}
