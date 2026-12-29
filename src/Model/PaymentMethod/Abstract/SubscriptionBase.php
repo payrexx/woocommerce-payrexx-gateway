@@ -170,8 +170,8 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 		}
 
 		if ( empty( $_POST[$allow_recurring_key] ) ) { // manually renewal.
-			// Set all subscriptions connected to this order to manual.
-			if ( function_exists( 'wcs_get_subscriptions_for_order' ) ) {
+			// Set all subscriptions connected to this order to manual. A payment method change only affects its own subscription.
+			if ( ! $isPaymentMethodChange && function_exists( 'wcs_get_subscriptions_for_order' ) ) {
 				$subscriptions = wcs_get_subscriptions_for_order(
 					$order->get_id(),
 					array( 'order_type' => 'parent' )

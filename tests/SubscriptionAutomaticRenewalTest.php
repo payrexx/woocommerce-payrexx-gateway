@@ -52,8 +52,8 @@ function wcs_get_subscription($id)
 
 function wcs_get_subscriptions_for_order($order, $args = [])
 {
-    // The order is a renewal, so it is not the parent order of the subscription.
-    return $args['order_type'] === 'parent' ? [] : [new WC_Subscription(SUBSCRIPTION_ID)];
+    // By default the order is a renewal, so it is not the parent order of the subscription.
+    return $args['order_type'] === 'parent' ? $GLOBALS['px_parent_subscriptions'] : [new WC_Subscription(SUBSCRIPTION_ID)];
 }
 
 function wc_get_payment_gateway_by_order($order)
@@ -252,6 +252,7 @@ function setUp(array $meta = []): WC_Subscription
     $GLOBALS['px_gateway_supports'] = true;
     $GLOBALS['px_payment_method'] = 'payrexx_visa';
     $GLOBALS['px_total'] = '18.00';
+    $GLOBALS['px_parent_subscriptions'] = [];
     $GLOBALS['px_subscription'] = null;
     $subscription = new WC_Subscription(SUBSCRIPTION_ID);
     $subscription->meta = $meta;
@@ -352,6 +353,26 @@ $subscription = setUp();
 $GLOBALS['px_total'] = '0.00';
 pay(true, false, true);
 check('last order with amount 0, change without checkbox: manual', true, $subscription->manual);
+
+// The last order is a parent order with two subscriptions, only one of them is changed.
+$subscription = setUp();
+$sibling = new class (SUBSCRIPTION_ID + 1) extends WC_Subscription {
+    public function save()
+    {
+    }
+};
+$sibling->manual = false;
+$GLOBALS['px_parent_subscriptions'] = [new WC_Subscription(SUBSCRIPTION_ID), $sibling];
+pay(true, false, true);
+check('order with two subscriptions, change without checkbox: changed one is manual', true, $subscription->manual);
+check('order with two subscriptions, change without checkbox: other one stays automatic', false, $sibling->manual);
+check('order with two subscriptions: gateway is stored on the changed one', 300, $subscription->meta['payrexx_gateway_id']);
+
+$subscription = setUp();
+$subscription->manual = false;
+$GLOBALS['px_parent_subscriptions'] = [$subscription];
+pay(false, false);
+check('checkout without checkbox: manual', true, $subscription->manual);
 
 $subscription = setUp();
 $subscription->manual = false;
