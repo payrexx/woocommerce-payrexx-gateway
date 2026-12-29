@@ -333,12 +333,6 @@ test('cancel cleanup failure => order note added', function () {
 });
 
 // Replay protection: a wrong hash is ignored before anything happens.
-test('order_hash of another order created in the same second => no transition, no Payrexx call', function () {
-    $r = runHandleError(['status' => 'pending', 'id' => 43], false);
-    assertSame(null, $r['order']->updated_status, 'order status');
-    assertSame([], $r['calls'], 'api calls');
-});
-
 test('order_hash of a link created before the order id was part of it => no transition, no Payrexx call', function () {
     $r = runHandleError(['status' => 'pending', 'hash' => hash('sha256', AUTH_SALT . '2026-08-25 10:00:00')], false);
     assertSame(null, $r['order']->updated_status, 'order status');
@@ -358,6 +352,7 @@ test('cancel url of an order is accepted for this order only', function () {
     $other = runHandleError(['status' => 'pending', 'hash' => $query['order_hash'], 'id' => 43], false);
     assertSame('cancelled', $own['order']->updated_status, 'own order');
     assertSame(null, $other['order']->updated_status, 'other order');
+    assertSame([], $other['calls'], 'other order: api calls');
 });
 
 test('invalid order_hash => early return, no transition, no Payrexx call at all', function () {
