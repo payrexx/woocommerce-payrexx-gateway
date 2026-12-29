@@ -67,7 +67,7 @@ payment methods especially in Europe that you can quickly and easily integrate i
 == Upgrade Notice ==
 
 = 3.1.37 =
-* Minor update, no need to backup
+* Security update, please update as soon as possible
 = 3.1.36 =
 * Security update, please update as soon as possible
 = 3.1.35 =
@@ -491,6 +491,10 @@ payment methods especially in Europe that you can quickly and easily integrate i
 
 = 3.1.37 =
 * PP-22829: Subscriptions on manual renewal are switched to automatic renewal once the customer stores a payment method with the "allow recurring payments" checkbox ticked, either via "Change payment method" or by paying a due renewal. Before, the card was stored but the subscription stayed on manual renewal and was not charged.
+* PP-22774: Improved validation of the account connection in the settings.
+* PP-23510: Improved permission check when saving and validating the API credentials.
+* PP-23282: The cancel link is bound to its order.
+* PP-23028, PP-23029: Purchase on account: duplicate open bills of an order, and open bills of an order that is placed again, are cancelled.
 = 3.1.36 =
 * PP-23279: Security fix for shops using WooCommerce Subscriptions. The webhook handling of subscription orders is hardened: a Payrexx transaction now settles only the order it paid.
 = 3.1.35 =
