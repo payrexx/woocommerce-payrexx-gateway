@@ -40,7 +40,12 @@ function add_query_arg($args, $url)
 
 function wp_next_scheduled($hook, $args = [])
 {
-    return true;
+    return false;
+}
+
+function wp_schedule_single_event($timestamp, $hook, $args = [])
+{
+    $GLOBALS['px_test_api']->events[] = 'schedule';
 }
 
 class WC_Payment_Gateway
@@ -51,6 +56,7 @@ class WC_Order
 {
     public static array $meta = [];
     public static string $status = 'pending';
+    public static string $paymentMethod = 'payrexx_visa';
 
     public function __construct($order_id = 0)
     {
@@ -64,6 +70,11 @@ class WC_Order
     public function get_status()
     {
         return self::$status;
+    }
+
+    public function get_payment_method()
+    {
+        return self::$paymentMethod;
     }
 
     public function get_transaction_id()
@@ -83,6 +94,7 @@ class WC_Order
 
     public function save()
     {
+        $GLOBALS['px_test_api']->events[] = 'save ' . self::$meta['payrexx_gateway_id'];
     }
 
     public function get_checkout_payment_url()
@@ -113,10 +125,12 @@ class WC_Order
 class FakeApiService
 {
     public array $deleted = [];
+    public array $events = [];
+    public bool $live = false;
 
     public function gatewayHasLiveTransaction($gatewayId): bool
     {
-        return false;
+        return $this->live;
     }
 
     public function cancelWaitingTransactions($gatewayId): bool
@@ -126,6 +140,7 @@ class FakeApiService
 
     public function closeReplacedGateway($gatewayId, $reference): bool
     {
+        $this->events[] = 'close ' . $gatewayId;
         return true;
     }
 
@@ -168,6 +183,7 @@ function placeOrder(int ...$gatewayIds): array
 {
     WC_Order::$meta = [];
     WC_Order::$status = 'pending';
+    WC_Order::$paymentMethod = 'payrexx_visa';
     $GLOBALS['px_test_api'] = new FakeApiService();
 
     $urls = [];
@@ -220,6 +236,37 @@ foreach ($scenarios as $name => [$gatewayIds, $opened, $expectedStatus, $expecte
 $urls = placeOrder(100, 101);
 openUrl((string)preg_replace('/payrexx_replaces=\d+&?/', '', $urls[101]));
 $check('page opened before the update: order cancelled as before', 'cancelled', [101]);
+
+// The order was placed again with a payment method of another plugin, its old payment page is still open.
+foreach (['bacs' => 'on-hold', 'stripe' => 'pending'] as $paymentMethod => $status) {
+    $urls = placeOrder(100);
+    WC_Order::$paymentMethod = $paymentMethod;
+    WC_Order::$status = $status;
+    openUrl($urls[100]);
+    $check("switched to $paymentMethod, old page aborted: order kept", $status, []);
+}
+
+$urls = placeOrder(100);
+WC_Order::$status = 'on-hold';
+openUrl($urls[100]);
+$check('order on hold, current page aborted: order cancelled', 'cancelled', [100]);
+
+$urls = placeOrder(100);
+$GLOBALS['px_test_api']->live = true;
+openUrl($urls[100]);
+$check('paid or authorized on the current page: order kept', 'pending', []);
+
+// The new gateway has to be stored first, otherwise the webhook of the closed bill cancels the order. The
+// timeout is scheduled before the API is called, which can take long.
+placeOrder(100, 101);
+$events = array_slice($GLOBALS['px_test_api']->events, -3);
+if ($events === ['save 101', 'schedule', 'close 100']) {
+    $passed++;
+    echo "  PASS  order saved, timeout scheduled, then the old page closed\n";
+} else {
+    $failed++;
+    echo "  FAIL  order saved, timeout scheduled, then the old page closed\n        -> " . json_encode($events) . "\n";
+}
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed > 0 ? 1 : 0);

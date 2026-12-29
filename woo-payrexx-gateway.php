@@ -343,7 +343,7 @@ if (! class_exists( 'WC_Payrexx_Gateway' ))
 		 * The order was placed again with a payment method of another plugin.
 		 */
 		public function payrexx_close_gateway_on_method_change( $order_id, $old_status, $new_status, $order ) {
-			if ( in_array( $old_status, [ OrderService::WC_STATUS_PENDING, OrderService::WC_STATUS_FAILED ], true )
+			if ( in_array( $old_status, [ OrderService::WC_STATUS_PENDING, OrderService::WC_STATUS_FAILED, OrderService::WC_STATUS_CANCELLED ], true )
 				&& in_array( $new_status, [ OrderService::WC_STATUS_ONHOLD, OrderService::WC_STATUS_PROCESSING, OrderService::WC_STATUS_COMPLETED ], true )
 				&& ! self::getOrderService()->isPayrexxOrder( $order )
 			) {

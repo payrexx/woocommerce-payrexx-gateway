@@ -95,7 +95,7 @@ class FakeApiService extends PayrexxApiService
     public function deleteGatewayById($gatewayId): bool
     {
         $this->calls[] = 'delete ' . $gatewayId;
-        return true;
+        return empty($this->scenario['delete_fails']);
     }
 }
 
@@ -147,6 +147,9 @@ $scenarios = [
     ],
     'bill cannot be cancelled: page kept, note' => [
         ['cancel_fails' => true, 'transactions' => [transaction(1, Transaction::WAITING)]], ['cancel 1'], 1,
+    ],
+    'page cannot be closed: note' => [
+        ['delete_fails' => true, 'transactions' => [transaction(1, Transaction::WAITING)]], ['cancel 1', $delete], 1,
     ],
     'API not reachable: everything kept, note' => [['fetch_error' => 0], [], 1],
     'gateway already deleted: no note' => [['fetch_error' => 404], [], 0],

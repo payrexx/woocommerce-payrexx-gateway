@@ -28,7 +28,11 @@ class PaymentHelper
 
 		// A sibling attempt on the same gateway may have paid; don't cancel on redirect while
 		// a live transaction exists - let the webhook settle it (PP-20477).
-		if ( ! self::isReplacedPaymentPage( $order ) && ! $payrexxApiService->gatewayHasLiveTransaction( $gatewayId ) ) {
+		// An order that was placed again with a payment method of another plugin is not ours to cancel.
+		if ( $orderService->isPayrexxOrder( $order )
+			&& ! self::isReplacedPaymentPage( $order )
+			&& ! $payrexxApiService->gatewayHasLiveTransaction( $gatewayId )
+		) {
 			// Subscription orders: 'failed' keeps the WCS subscription on-hold instead of cancelling it permanently.
 			$order_status = $orderService->orderContainsSubscription( $order )
 				? OrderService::WC_STATUS_FAILED

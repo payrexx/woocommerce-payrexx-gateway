@@ -267,9 +267,8 @@ class PayrexxApiService
 				}
 			}
 		}
-		$this->deleteGatewayById( $gatewayId );
 
-		return true;
+		return $this->deleteGatewayById( $gatewayId );
 	}
 
 	private function isUnpaidBill( array $transaction ): bool {
