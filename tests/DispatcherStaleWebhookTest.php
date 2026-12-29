@@ -119,10 +119,22 @@ $scenarios = [
         'transaction' => ['status' => Transaction::EXPIRED],
         'expect' => ['message' => 'Success: Processed webhook response', 'status' => 'cancelled'],
     ],
-    'stored gateway not fetchable, expired' => [
-        'gateway_fetch_fails' => true,
+    'stored gateway deleted, expired' => [
+        'gateway_fetch_error' => 404,
         'transaction' => ['status' => Transaction::EXPIRED],
         'expect' => ['message' => 'Success: Processed webhook response', 'status' => 'cancelled'],
+    ],
+    'API not reachable, duplicate bill cancelled' => [
+        'gateway_fetch_error' => 0,
+        'order' => ['status' => 'on-hold'],
+        'transaction' => ['status' => Transaction::CANCELLED],
+        'expect' => ['message' => 'Error: Gateway of the order could not be loaded, order is not cancelled', 'status' => null],
+    ],
+    'API not reachable, confirmed' => [
+        'gateway_fetch_error' => 500,
+        'order' => ['status' => 'on-hold'],
+        'transaction' => ['status' => Transaction::CONFIRMED],
+        'expect' => ['message' => 'Success: Processed webhook response', 'paid' => true],
     ],
     'subscription renewal charged via pre-authorization, confirmed' => [
         'subscription' => true,
@@ -484,7 +496,7 @@ class FakeApiService extends \PayrexxPaymentGateway\Service\PayrexxApiService
 
     public function __construct(
         private Transaction $transaction,
-        private bool $gatewayFetchFails,
+        private ?int $gatewayFetchError,
         private array $gatewayTransactions
     ) {
     }
@@ -502,8 +514,8 @@ class FakeApiService extends \PayrexxPaymentGateway\Service\PayrexxApiService
 
     public function getPayrexxGateway($gatewayId)
     {
-        if ($this->gatewayFetchFails) {
-            throw new Exception('No gateway found by ID: ' . $gatewayId);
+        if ($this->gatewayFetchError !== null) {
+            throw new Exception('No gateway found by ID: ' . $gatewayId, $this->gatewayFetchError);
         }
 
         $gateway = new \Payrexx\Models\Response\Gateway();
@@ -569,10 +581,14 @@ register_shutdown_function(function () {
 
 $GLOBALS['px_test_api'] = new FakeApiService(
     $transaction,
-    $scenario['gateway_fetch_fails'] ?? false,
+    $scenario['gateway_fetch_error'] ?? null,
     $scenario['gateway_transactions'] ?? [
         ['id' => CURRENT_TRANSACTION_ID, 'status' => Transaction::WAITING, 'amount' => 1800],
     ]
 );
 $dispatcher = new Dispatcher($GLOBALS['px_test_api'], new OrderService(), '');
-$dispatcher->check_webhook_response();
+try {
+    $dispatcher->check_webhook_response();
+} catch (Exception $e) {
+    $GLOBALS['px_test_response'] = $e->getMessage();
+}

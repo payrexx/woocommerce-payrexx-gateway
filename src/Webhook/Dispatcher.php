@@ -186,7 +186,8 @@ class Dispatcher
 
             // GET /Transaction strips invoice.paymentRequestId, so the gateway is taken from the order meta the
             // shop wrote itself and only trusted if it actually contains the fetched transaction.
-            $orderGateway = $this->fetchOrderGateway($order);
+            $isGatewayUnreachable = false;
+            $orderGateway = $this->fetchOrderGateway($order, $isGatewayUnreachable);
             $isOrderGatewayTransaction = $orderGateway !== null
                 && $this->isTransactionOfGateway($orderGateway, $transaction);
 
@@ -239,7 +240,11 @@ class Dispatcher
                 if (!$this->order_service->isPayrexxOrder($order)) {
                     $this->send_response('Order is no longer paid via Payrexx, nothing to process');
                 }
-                // Without a stored or fetchable gateway there is nothing to compare against.
+                // The order may still be payable with another bill, so do not cancel it unchecked.
+                if ($isGatewayUnreachable) {
+                    throw new Exception('Gateway of the order could not be loaded, order is not cancelled');
+                }
+                // Without a stored or existing gateway there is nothing to compare against.
                 if ($orderGateway !== null && !$isOrderGatewayTransaction) {
                     $this->send_response('Transaction belongs to a previous gateway of this order, nothing to process');
                 }
@@ -408,9 +413,10 @@ class Dispatcher
 
     /**
      * @param \WC_Order $order woocommerce order.
+     * @param bool $isUnreachable set to true if the gateway may exist but could not be loaded.
      * @return Gateway|null
      */
-    private function fetchOrderGateway($order): ?Gateway
+    private function fetchOrderGateway($order, bool &$isUnreachable): ?Gateway
     {
         $orderGatewayId = (int)$order->get_meta('payrexx_gateway_id', true);
         if ($orderGatewayId <= 0) {
@@ -420,6 +426,7 @@ class Dispatcher
         try {
             return $this->payrexx_api_service->getPayrexxGateway($orderGatewayId);
         } catch (Exception $e) {
+            $isUnreachable = $e->getCode() !== 404;
             return null;
         }
     }
