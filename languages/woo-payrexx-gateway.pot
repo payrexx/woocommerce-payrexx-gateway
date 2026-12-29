@@ -341,3 +341,11 @@ msgstr ""
 #: src/Service/OrderService.php:217
 msgid "Payment was declined"
 msgstr ""
+
+#: src/Service/OrderService.php:128
+msgid "Payrexx: recurring payments not allowed by the customer, subscription set to manual renewal."
+msgstr ""
+
+#: src/Service/OrderService.php:165
+msgid "Payrexx: payment method stored, subscription switched to automatic renewal."
+msgstr ""

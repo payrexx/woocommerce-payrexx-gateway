@@ -2,6 +2,7 @@
 
 use PayrexxPaymentGateway\Helper\SubscriptionHelper;
 use PayrexxPaymentGateway\Helper\PaymentHelper;
+use PayrexxPaymentGateway\Service\OrderService;
 
 abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Base
 {
@@ -101,9 +102,43 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 				10,
 				2
 			);
+			add_filter(
+				'woocommerce_subscriptions_update_payment_via_pay_shortcode',
+				[
+					$this,
+					'delay_payment_method_update'
+				],
+				10,
+				2
+			);
+			add_action( 'woocommerce_subscription_payment_method_updated', [ self::class, 'discard_pending_payment_method' ] );
 		}
 	}
 
+	/**
+	 * WooCommerce Subscriptions stores the new payment method before process_payment(). The webhook does it
+	 * instead, once the card is stored: see OrderService::applyPaymentMethodChange().
+	 *
+	 * @param bool $update
+	 * @param string $new_payment_method
+	 * @return bool
+	 */
+	public function delay_payment_method_update( $update, $new_payment_method ) {
+		return $new_payment_method === $this->id ? false : $update;
+	}
+
+	/**
+	 * Another payment method was stored in the meantime: a late webhook must not replace it.
+	 *
+	 * @param \WC_Subscription $subscription
+	 * @return void
+	 */
+	public static function discard_pending_payment_method( $subscription ): void {
+		if ( $subscription->get_meta( OrderService::PENDING_PAYMENT_METHOD_META, true ) ) {
+			$subscription->delete_meta_data( OrderService::PENDING_PAYMENT_METHOD_META );
+			$subscription->save();
+		}
+	}
 
 	/**
 	 * Payment processing
@@ -169,8 +204,8 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 		}
 
 		if ( empty( $_POST[$allow_recurring_key] ) ) { // manually renewal.
-			// Set all subscriptions connected to this order to manual.
-			if ( function_exists( 'wcs_get_subscriptions_for_order' ) ) {
+			// Set all subscriptions connected to this order to manual. A payment method change only affects its own subscription.
+			if ( ! $isPaymentMethodChange && function_exists( 'wcs_get_subscriptions_for_order' ) ) {
 				$subscriptions = wcs_get_subscriptions_for_order(
 					$order->get_id(),
 					array( 'order_type' => 'parent' )
@@ -181,7 +216,7 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 				}
 			}
 			// In case of manual subscription and no amount, the order is completed.
-			if ( ! $total_amount ) {
+			if ( ! $total_amount && ! $isPaymentMethodChange ) {
 				$order->payment_complete();
 				WC()->cart->empty_cart();
 				return array(
@@ -193,6 +228,14 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 		} else {
 			$charge_on_auth = !!$total_amount; // auto renewal.
 		}
+
+		$this->store_recurring_consent(
+			$isPaymentMethodChange
+				? array( $subscription )
+				: wcs_get_subscriptions_for_order( $order_id, array( 'order_type' => 'any' ) ),
+			! empty( $_POST[$allow_recurring_key] ),
+			$isPaymentMethodChange
+		);
 
 		if ( $isPaymentMethodChange ) {
 			$charge_on_auth = false;
@@ -224,6 +267,32 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 		}
 
 		return $this->process_redirect( $gateway, $order, $isPaymentMethodChange );
+	}
+
+	/**
+	 * Remember for the webhook whether the customer agreed to recurring payments and which payment method
+	 * was chosen on a change. A payment method change stores the card with and without consent (PP-22829).
+	 *
+	 * @param \WC_Subscription[] $subscriptions
+	 * @param bool $has_consent
+	 * @param bool $is_payment_method_change
+	 * @return void
+	 */
+	private function store_recurring_consent( array $subscriptions, bool $has_consent, bool $is_payment_method_change ): void {
+		foreach ( $subscriptions as $subscription ) {
+			if ( $has_consent ) {
+				$subscription->delete_meta_data( OrderService::RECURRING_DECLINED_META );
+			} else {
+				$subscription->update_meta_data( OrderService::RECURRING_DECLINED_META, 'yes' );
+			}
+			if ( $is_payment_method_change ) {
+				$subscription->update_meta_data( OrderService::PENDING_PAYMENT_METHOD_META, $this->id );
+			} else {
+				// A payment replaces a payment method change that was not finished.
+				$subscription->delete_meta_data( OrderService::PENDING_PAYMENT_METHOD_META );
+			}
+			$subscription->save();
+		}
 	}
 
 	/**

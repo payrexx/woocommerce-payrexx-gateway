@@ -333,3 +333,11 @@ msgstr "Die Zahlung ist abgelaufen"
 #: src/Service/OrderService.php:217
 msgid "Payment was declined"
 msgstr "Die Zahlung wurde abgelehnt"
+
+#: src/Service/OrderService.php:128
+msgid "Payrexx: recurring payments not allowed by the customer, subscription set to manual renewal."
+msgstr "Payrexx: Wiederkehrende Zahlungen vom Kunden nicht erlaubt, Abonnement auf manuelle Verlängerung gesetzt."
+
+#: src/Service/OrderService.php:165
+msgid "Payrexx: payment method stored, subscription switched to automatic renewal."
+msgstr "Payrexx: Zahlungsmittel gespeichert, Abonnement auf automatische Verlängerung umgestellt."
