@@ -111,6 +111,7 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 				10,
 				2
 			);
+			add_action( 'woocommerce_subscription_payment_method_updated', [ self::class, 'discard_pending_payment_method' ] );
 		}
 	}
 
@@ -124,6 +125,19 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 	 */
 	public function delay_payment_method_update( $update, $new_payment_method ) {
 		return $new_payment_method === $this->id ? false : $update;
+	}
+
+	/**
+	 * Another payment method was stored in the meantime: a late webhook must not replace it.
+	 *
+	 * @param \WC_Subscription $subscription
+	 * @return void
+	 */
+	public static function discard_pending_payment_method( $subscription ): void {
+		if ( $subscription->get_meta( OrderService::PENDING_PAYMENT_METHOD_META, true ) ) {
+			$subscription->delete_meta_data( OrderService::PENDING_PAYMENT_METHOD_META );
+			$subscription->save();
+		}
 	}
 
 	/**

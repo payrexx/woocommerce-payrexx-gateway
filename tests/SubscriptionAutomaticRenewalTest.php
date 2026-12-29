@@ -28,6 +28,14 @@ function get_option($option, $default = false)
 
 function add_action($tag, $callback, $priority = 10, $args = 1)
 {
+    $GLOBALS['px_actions'][$tag] = $callback;
+}
+
+function do_action($tag, ...$args)
+{
+    if (isset($GLOBALS['px_actions'][$tag])) {
+        $GLOBALS['px_actions'][$tag](...$args);
+    }
 }
 
 function add_filter($tag, $callback, $priority = 10, $args = 1)
@@ -90,6 +98,7 @@ class WC_Subscriptions_Change_Payment_Gateway
         }
         $subscription->changes++;
         $subscription->save();
+        do_action('woocommerce_subscription_payment_method_updated', $subscription);
     }
 }
 
@@ -420,6 +429,17 @@ pay(false, true);
 webhook(Transaction::AUTHORIZED);
 check('change left, then pay link: method is not changed', 'payrexx_mastercard', $subscription->method);
 check('change left, then pay link: automatic', false, $subscription->manual);
+
+// The customer stores a card, then switches to another provider before the webhook arrives.
+foreach (['with' => true, 'without' => false] as $label => $checkbox) {
+    $subscription = setUp();
+    pay(true, $checkbox);
+    WC_Subscriptions_Change_Payment_Gateway::update_payment_method(new WC_Subscription(SUBSCRIPTION_ID), 'stripe');
+    webhook(Transaction::AUTHORIZED);
+    check("change $label checkbox, other provider before the webhook: method is kept", 'stripe', $subscription->method);
+    check("change $label checkbox, other provider before the webhook: renewal setting is kept", false, $subscription->manual);
+    check("change $label checkbox, other provider before the webhook: no note", 0, count($subscription->notes));
+}
 
 // A repeated webhook of the last change must not apply a new change that was left.
 $subscription = setUp();
