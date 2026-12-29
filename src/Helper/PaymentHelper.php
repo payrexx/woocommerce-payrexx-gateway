@@ -74,6 +74,18 @@ class PaymentHelper
 		}
 	}
 
+	/**
+	 * PP-23029: a closed payment page redirects to its cancel url as well. That must not cancel the order,
+	 * which is paid on the newer page. Pages opened before this parameter existed are treated as current.
+	 *
+	 * @param WC_Order $order woocommerce order.
+	 * @return bool
+	 */
+	private static function isReplacedPaymentPage( WC_Order $order ): bool {
+		return isset( $_GET['payrexx_replaces'] )
+			&& intval( $_GET['payrexx_replaces'] ) !== intval( $order->get_meta( self::REPLACED_GATEWAY_META, true ) );
+	}
+
 	public static function addCancelFailedNote( WC_Order $order ): void {
 		$order->add_order_note(
 			__(
@@ -137,24 +149,12 @@ class PaymentHelper
 
 	public static function getCancelUrl( WC_Order $order ): string  {
 		return add_query_arg([
-			'payrexx_error'    => '1',
-			'order_id'         => $order->get_id(),
-			'order_hash'       => self::getOrderTimeHash( $order ),
 			// The id of the new gateway is not known yet, the one it replaces identifies it as well.
 			'payrexx_replaces' => intval( $order->get_meta( 'payrexx_gateway_id', true ) ),
+			'payrexx_error' => '1',
+			'order_id'      => $order->get_id(),
+			'order_hash'    => self::getOrderTimeHash( $order )
 		], $order->get_checkout_payment_url() );
-	}
-
-	/**
-	 * PP-23029: a closed payment page redirects to its cancel url as well. That must not cancel the order,
-	 * which is paid on the newer page. Pages opened before this parameter existed are treated as current.
-	 *
-	 * @param WC_Order $order woocommerce order.
-	 * @return bool
-	 */
-	private static function isReplacedPaymentPage( WC_Order $order ): bool {
-		return isset( $_GET['payrexx_replaces'] )
-			&& intval( $_GET['payrexx_replaces'] ) !== intval( $order->get_meta( self::REPLACED_GATEWAY_META, true ) );
 	}
 
 	private static function getOrderTimeHash( WC_Order $order ): string {

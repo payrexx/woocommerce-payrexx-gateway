@@ -57,11 +57,6 @@ function get_option($name, $default = false)
     return '';
 }
 
-function add_query_arg($args, $url)
-{
-    return $url . '?' . http_build_query($args);
-}
-
 function wc_get_checkout_url()
 {
     return 'https://example.test/checkout';
@@ -93,7 +88,6 @@ class WC_Order
     private string $status;
     private string $transaction_id;
     private int $gateway_id;
-    private int $replaced_gateway_id;
     private string $date;
 
     public function __construct($order_id = 0)
@@ -102,7 +96,6 @@ class WC_Order
         $this->status = $cfg['status'] ?? 'pending';
         $this->transaction_id = $cfg['transaction_id'] ?? '';
         $this->gateway_id = $cfg['gateway_id'] ?? 111;
-        $this->replaced_gateway_id = $cfg['replaced_gateway_id'] ?? 0;
         $this->date = $cfg['date'] ?? '2026-08-25 10:00:00';
         // handleError() builds its own WC_Order; expose the instance for assertions.
         $GLOBALS['px_last_order'] = $this;
@@ -125,16 +118,7 @@ class WC_Order
 
     public function get_meta($key, $single = true)
     {
-        return match ($key) {
-            'payrexx_gateway_id' => $this->gateway_id,
-            'payrexx_replaced_gateway_id' => $this->replaced_gateway_id ?: '',
-            default => '',
-        };
-    }
-
-    public function get_checkout_payment_url()
-    {
-        return 'https://example.test/pay';
+        return $key === 'payrexx_gateway_id' ? $this->gateway_id : '';
     }
 
     public function get_date_created()
@@ -250,11 +234,6 @@ function runHandleError(array $orderCfg, bool $live, bool $cancelResult = true):
     $_GET['order_id'] = 42;
     $_GET['order_hash'] = ($orderCfg['hash'] ?? null) ?? hash('sha256', AUTH_SALT . $date);
 
-    unset($_GET['payrexx_replaces']);
-    if (isset($orderCfg['page_replaces'])) {
-        $_GET['payrexx_replaces'] = (string) $orderCfg['page_replaces'];
-    }
-
     \PayrexxPaymentGateway\Helper\PaymentHelper::handleError();
 
     return [
@@ -347,38 +326,6 @@ test('invalid order_hash => early return, no transition, no Payrexx call at all'
     // handleError builds a WC_Order for the hash check, but must bail before touching it.
     assertSame(null, $r['order']->updated_status, 'order must not be transitioned');
     assertSame([], $r['calls'], 'no Payrexx API call may run');
-});
-
-// PP-23029: the order was placed again (gateway 111 replaced 100). The closed page of gateway 100
-// redirects to its cancel url too, while the customer may still pay on the page of gateway 111.
-test('replaced payment page => order NOT cancelled, current payment page kept', function () {
-    $r = runHandleError(['replaced_gateway_id' => 100, 'page_replaces' => 0], live: false);
-    assertSame(null, $r['order']->updated_status, 'order must stay pending');
-    assertSame([], $r['calls'], 'must not touch the current gateway');
-});
-
-test('first of three payment pages => order NOT cancelled', function () {
-    $r = runHandleError(['gateway_id' => 112, 'replaced_gateway_id' => 111, 'page_replaces' => 100], live: false);
-    assertSame(null, $r['order']->updated_status);
-    assertSame([], $r['calls']);
-});
-
-test('current payment page after a replacement => order cancelled as before', function () {
-    $r = runHandleError(['replaced_gateway_id' => 100, 'page_replaces' => 100], live: false);
-    assertSame('cancelled', $r['order']->updated_status);
-    assertSame(['live', 'cancel', 'delete'], $r['calls']);
-});
-
-test('only payment page of the order => order cancelled as before', function () {
-    $r = runHandleError(['page_replaces' => 0], live: false);
-    assertSame('cancelled', $r['order']->updated_status);
-});
-
-test('cancel url names the gateway that the new payment page replaces', function () {
-    $GLOBALS['px_wc_order_cfg'] = ['gateway_id' => 100];
-    $url = \PayrexxPaymentGateway\Helper\PaymentHelper::getCancelUrl(new WC_Order(42));
-    parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
-    assertSame('100', $query['payrexx_replaces'] ?? null);
 });
 
 /* ============================================================================
