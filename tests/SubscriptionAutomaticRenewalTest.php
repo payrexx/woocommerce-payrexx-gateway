@@ -26,9 +26,18 @@ function get_option($option, $default = false)
     return $default;
 }
 
-function apply_filters($tag, $value)
+function add_action($tag, $callback, $priority = 10, $args = 1)
 {
-    return $value;
+}
+
+function add_filter($tag, $callback, $priority = 10, $args = 1)
+{
+    $GLOBALS['px_filters'][$tag] = $callback;
+}
+
+function apply_filters($tag, $value, ...$args)
+{
+    return isset($GLOBALS['px_filters'][$tag]) ? $GLOBALS['px_filters'][$tag]($value, ...$args) : $value;
 }
 
 function wp_clear_scheduled_hook($hook, $args = [])
@@ -64,6 +73,24 @@ function wc_get_payment_gateway_by_order($order)
             return $GLOBALS['px_gateway_supports'];
         }
     };
+}
+
+class WC_Subscriptions_Order
+{
+}
+
+class WC_Subscriptions_Change_Payment_Gateway
+{
+    public static function update_payment_method($subscription, $method)
+    {
+        // Like WC_Subscription::set_payment_method(): only another method sets automatic renewal.
+        if ($subscription->method !== $method) {
+            $subscription->method = $method;
+            $subscription->manual = $GLOBALS['px_shop_manual_only'] || !$GLOBALS['px_gateway_supports'];
+        }
+        $subscription->changes++;
+        $subscription->save();
+    }
 }
 
 class WC_Subscriptions_Product
@@ -111,11 +138,6 @@ class WC_Order
     {
     }
 
-    public function get_payment_method()
-    {
-        return $GLOBALS['px_payment_method'];
-    }
-
     public function save()
     {
     }
@@ -128,6 +150,8 @@ class WC_Order
 class WC_Subscription extends WC_Order
 {
     public bool $manual = true;
+    public string $method = 'payrexx_visa';
+    public int $changes = 0;
     public array $notes = [];
 
     public function __construct(int $id = 0)
@@ -144,8 +168,15 @@ class WC_Subscription extends WC_Order
     private function copy(WC_Subscription $from, WC_Subscription $to): void
     {
         $to->manual = $from->manual;
+        $to->method = $from->method;
+        $to->changes = $from->changes;
         $to->meta = $from->meta;
         $to->notes = $from->notes;
+    }
+
+    public function get_payment_method()
+    {
+        return $this->method;
     }
 
     public function get_requires_manual_renewal()
@@ -198,6 +229,10 @@ abstract class WC_Payrexx_Gateway_Base
         };
     }
 
+    public function register_hooks()
+    {
+    }
+
     public function get_return_url($order)
     {
         return 'https://shop.test/thanks';
@@ -231,6 +266,8 @@ class VisaGateway extends WC_Payrexx_Gateway_SubscriptionBase
 {
 }
 
+(new VisaGateway())->register_hooks();
+
 $passed = 0;
 $failed = 0;
 
@@ -250,7 +287,6 @@ function setUp(array $meta = []): WC_Subscription
 {
     $GLOBALS['px_shop_manual_only'] = false;
     $GLOBALS['px_gateway_supports'] = true;
-    $GLOBALS['px_payment_method'] = 'payrexx_visa';
     $GLOBALS['px_total'] = '18.00';
     $GLOBALS['px_parent_subscriptions'] = [];
     $GLOBALS['px_subscription'] = null;
@@ -261,14 +297,16 @@ function setUp(array $meta = []): WC_Subscription
 }
 
 /**
- * @param bool $otherMethod the customer switches to another payment method, e.g. from Visa to Mastercard.
+ * @param bool $otherMethod the customer switches to Visa from another payment method.
  */
 function pay(bool $isChange, bool $checkbox, bool $otherMethod = false): void
 {
-    // WooCommerce Subscriptions stores another payment method before process_payment() and
-    // sets the subscription to automatic renewal there (WC_Subscription::set_payment_method()).
     if ($otherMethod) {
-        $GLOBALS['px_subscription']->manual = false;
+        $GLOBALS['px_subscription']->method = 'payrexx_mastercard';
+    }
+    // WooCommerce Subscriptions stores the payment method before process_payment(), unless the gateway opts out.
+    if ($isChange && apply_filters('woocommerce_subscriptions_update_payment_via_pay_shortcode', true, 'payrexx_visa')) {
+        WC_Subscriptions_Change_Payment_Gateway::update_payment_method($GLOBALS['px_subscription'], 'payrexx_visa');
     }
     $GLOBALS['px_exited'] = false;
     $_GET = $isChange ? ['change_payment_method' => (string) SUBSCRIPTION_ID] : [];
@@ -343,16 +381,54 @@ pay(true, false, true);
 check('other method without checkbox: manual before the card is stored', true, $subscription->manual);
 webhook(Transaction::AUTHORIZED);
 check('other method without checkbox: manual once the card is stored', true, $subscription->manual);
+check('other method without checkbox: method is changed', 'payrexx_visa', $subscription->method);
 
 $subscription = setUp();
 pay(true, true, true);
+check('other method with checkbox, payment page left: stays manual', true, $subscription->manual);
+check('other method with checkbox, payment page left: method is not changed', 'payrexx_mastercard', $subscription->method);
+webhook(Transaction::DECLINED);
+check('other method with checkbox, card declined: stays manual', true, $subscription->manual);
+check('other method with checkbox, card declined: method is not changed', 'payrexx_mastercard', $subscription->method);
 webhook(Transaction::AUTHORIZED);
 check('other method with checkbox: automatic', false, $subscription->manual);
+check('other method with checkbox: method is changed', 'payrexx_visa', $subscription->method);
+check('other method with checkbox: one note', 1, count($subscription->notes));
+webhook(Transaction::AUTHORIZED);
+check('other method with checkbox, repeated webhook: changed once', 1, $subscription->changes);
 
 $subscription = setUp();
 $GLOBALS['px_total'] = '0.00';
 pay(true, false, true);
+webhook(Transaction::AUTHORIZED);
 check('last order with amount 0, change without checkbox: manual', true, $subscription->manual);
+
+foreach (['same method' => false, 'other method' => true] as $label => $otherMethod) {
+    $subscription = setUp();
+    $subscription->manual = false;
+    pay(true, false, $otherMethod);
+    check("automatic subscription, $label without checkbox, payment page left: stays automatic", false, $subscription->manual);
+    webhook(Transaction::AUTHORIZED);
+    check("automatic subscription, $label without checkbox: manual once the card is stored", true, $subscription->manual);
+    check("automatic subscription, $label without checkbox: note", ['Payrexx: recurring payments not allowed by the customer, subscription set to manual renewal.'], $subscription->notes);
+}
+
+// A payment method change that was left must not be applied by a later payment.
+$subscription = setUp();
+pay(true, true, true);
+pay(false, true);
+webhook(Transaction::AUTHORIZED);
+check('change left, then pay link: method is not changed', 'payrexx_mastercard', $subscription->method);
+check('change left, then pay link: automatic', false, $subscription->manual);
+
+// A repeated webhook of the last change must not apply a new change that was left.
+$subscription = setUp();
+pay(true, true);
+webhook(Transaction::AUTHORIZED);
+pay(true, false, true);
+webhook(Transaction::AUTHORIZED);
+check('new change left, webhook repeated: stays automatic', false, $subscription->manual);
+check('new change left, webhook repeated: method is not changed', 'payrexx_mastercard', $subscription->method);
 
 // The last order is a parent order with two subscriptions, only one of them is changed.
 $subscription = setUp();
@@ -364,6 +440,7 @@ $sibling = new class (SUBSCRIPTION_ID + 1) extends WC_Subscription {
 $sibling->manual = false;
 $GLOBALS['px_parent_subscriptions'] = [new WC_Subscription(SUBSCRIPTION_ID), $sibling];
 pay(true, false, true);
+webhook(Transaction::AUTHORIZED);
 check('order with two subscriptions, change without checkbox: changed one is manual', true, $subscription->manual);
 check('order with two subscriptions, change without checkbox: other one stays automatic', false, $sibling->manual);
 check('order with two subscriptions: gateway is stored on the changed one', 300, $subscription->meta['payrexx_gateway_id']);
@@ -373,6 +450,12 @@ $subscription->manual = false;
 $GLOBALS['px_parent_subscriptions'] = [$subscription];
 pay(false, false);
 check('checkout without checkbox: manual', true, $subscription->manual);
+webhook(Transaction::AUTHORIZED);
+check('checkout without checkbox: manual once the card is stored', true, $subscription->manual);
+$GLOBALS['px_parent_subscriptions'] = [];
+pay(false, true);
+webhook(Transaction::AUTHORIZED, 901);
+check('checkout without checkbox, then pay link with checkbox: automatic', false, $subscription->manual);
 
 $subscription = setUp();
 $subscription->manual = false;
@@ -405,7 +488,7 @@ webhook(Transaction::AUTHORIZED);
 check('gateway without subscription support stays manual', true, $subscription->manual);
 
 $subscription = setUp();
-$GLOBALS['px_payment_method'] = 'stripe';
+$subscription->method = 'stripe';
 webhook(Transaction::AUTHORIZED);
 check('subscription of another provider stays manual', true, $subscription->manual);
 

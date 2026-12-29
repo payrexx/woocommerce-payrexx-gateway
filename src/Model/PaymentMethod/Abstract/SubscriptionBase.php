@@ -102,9 +102,29 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 				10,
 				2
 			);
+			add_filter(
+				'woocommerce_subscriptions_update_payment_via_pay_shortcode',
+				[
+					$this,
+					'delay_payment_method_update'
+				],
+				10,
+				2
+			);
 		}
 	}
 
+	/**
+	 * WooCommerce Subscriptions stores the new payment method before process_payment(). The webhook does it
+	 * instead, once the card is stored: see OrderService::applyPaymentMethodChange().
+	 *
+	 * @param bool $update
+	 * @param string $new_payment_method
+	 * @return bool
+	 */
+	public function delay_payment_method_update( $update, $new_payment_method ) {
+		return $new_payment_method === $this->id ? false : $update;
+	}
 
 	/**
 	 * Payment processing
@@ -195,11 +215,6 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 			$charge_on_auth = !!$total_amount; // auto renewal.
 		}
 
-		if ( $isPaymentMethodChange ) {
-			// Use one instance from here on: saving an outdated one would overwrite the renewal setting.
-			$subscription = wcs_get_subscription( $order_id );
-		}
-
 		$this->store_recurring_consent(
 			$isPaymentMethodChange
 				? array( $subscription )
@@ -241,11 +256,8 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 	}
 
 	/**
-	 * Remember whether the customer agreed to recurring payments. A payment method change stores the
-	 * card either way, so the webhook could not tell the difference (PP-22829).
-	 *
-	 * On a change to another payment method, WooCommerce Subscriptions has already switched the
-	 * subscription to automatic renewal at this point. Without consent, this is reverted.
+	 * Remember for the webhook whether the customer agreed to recurring payments and which payment method
+	 * was chosen on a change. A payment method change stores the card with and without consent (PP-22829).
 	 *
 	 * @param \WC_Subscription[] $subscriptions
 	 * @param bool $has_consent
@@ -258,9 +270,12 @@ abstract class WC_Payrexx_Gateway_SubscriptionBase extends WC_Payrexx_Gateway_Ba
 				$subscription->delete_meta_data( OrderService::RECURRING_DECLINED_META );
 			} else {
 				$subscription->update_meta_data( OrderService::RECURRING_DECLINED_META, 'yes' );
-				if ( $is_payment_method_change ) {
-					$subscription->set_requires_manual_renewal( true );
-				}
+			}
+			if ( $is_payment_method_change ) {
+				$subscription->update_meta_data( OrderService::PENDING_PAYMENT_METHOD_META, $this->id );
+			} else {
+				// A payment replaces a payment method change that was not finished.
+				$subscription->delete_meta_data( OrderService::PENDING_PAYMENT_METHOD_META );
 			}
 			$subscription->save();
 		}

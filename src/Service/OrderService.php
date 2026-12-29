@@ -15,8 +15,11 @@ class OrderService
     const WC_STATUS_ONHOLD = 'on-hold';
 	const WC_STATUS_PENDING = 'pending';
 
-	/** Subscription meta: 'yes' if the last payment method change was made without the recurring checkbox. */
+	/** Subscription meta: 'yes' if the last payment or payment method change was made without the recurring checkbox. */
 	const RECURRING_DECLINED_META = 'payrexx_recurring_declined';
+
+	/** Subscription meta: payment method chosen on a payment method change, until the card is stored. */
+	const PENDING_PAYMENT_METHOD_META = 'payrexx_pending_payment_method';
 
 	/**
 	 * Handle transaction status
@@ -48,7 +51,11 @@ class OrderService
 				return;
 			case Transaction::AUTHORIZED:
 				foreach ( $subscriptions as $subscription ) {
-					$this->maybeSwitchToAutomaticRenewal( $subscription, $pre_auth_id );
+					// A repeated webhook must not undo a later change.
+					if ( $pre_auth_id && (int) $subscription->get_meta( 'payrexx_auth_transaction_id', true ) !== (int) $pre_auth_id ) {
+						$this->applyPaymentMethodChange( $subscription );
+						$this->maybeSwitchToAutomaticRenewal( $subscription );
+					}
 					$subscription->update_meta_data( 'payrexx_auth_transaction_id', $pre_auth_id );
 					$subscription->save();
 				}
@@ -92,26 +99,52 @@ class OrderService
 	}
 
 	/**
+	 * Complete a payment method change once the card is stored. WooCommerce Subscriptions leaves this to the
+	 * gateway, see WC_Payrexx_Gateway_SubscriptionBase::delay_payment_method_update().
+	 * The caller saves the subscription.
+	 *
+	 * @param \WC_Subscription $subscription woocommerce subscription.
+	 * @return void
+	 */
+	private function applyPaymentMethodChange( $subscription ): void {
+		$payment_method = $subscription->get_meta( self::PENDING_PAYMENT_METHOD_META, true );
+		if ( ! $payment_method ) {
+			return;
+		}
+
+		$was_manual = $subscription->get_requires_manual_renewal();
+		$subscription->delete_meta_data( self::PENDING_PAYMENT_METHOD_META );
+		\WC_Subscriptions_Change_Payment_Gateway::update_payment_method( $subscription, $payment_method );
+
+		if ( $was_manual ) {
+			// WooCommerce Subscriptions has just set automatic renewal, maybeSwitchToAutomaticRenewal() decides that.
+			$subscription->set_requires_manual_renewal( true );
+			return;
+		}
+
+		if ( 'yes' === $subscription->get_meta( self::RECURRING_DECLINED_META, true ) ) {
+			$subscription->set_requires_manual_renewal( true );
+			$subscription->add_order_note(
+				__( 'Payrexx: recurring payments not allowed by the customer, subscription set to manual renewal.', 'woo-payrexx-gateway' )
+			);
+		}
+	}
+
+	/**
 	 * Switch a manual subscription to automatic renewal once a new card is stored (PP-22829).
 	 * The caller saves the subscription.
 	 *
 	 * Done here and not on redirect: only the webhook proves that the customer entered a card.
 	 *
 	 * @param \WC_Subscription $subscription woocommerce subscription.
-	 * @param int|string       $pre_auth_id  id of the authorized transaction.
 	 * @return void
 	 */
-	private function maybeSwitchToAutomaticRenewal( $subscription, $pre_auth_id ): void {
-		if ( ! $pre_auth_id || ! $subscription->get_requires_manual_renewal() ) {
+	private function maybeSwitchToAutomaticRenewal( $subscription ): void {
+		if ( ! $subscription->get_requires_manual_renewal() ) {
 			return;
 		}
 
-		// A repeated webhook must not undo a later switch back to manual renewal.
-		if ( (int) $subscription->get_meta( 'payrexx_auth_transaction_id', true ) === (int) $pre_auth_id ) {
-			return;
-		}
-
-		// The customer changed the payment method without consent to recurring payments.
+		// The customer paid or changed the payment method without consent to recurring payments.
 		if ( 'yes' === $subscription->get_meta( self::RECURRING_DECLINED_META, true ) ) {
 			return;
 		}
