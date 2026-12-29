@@ -123,7 +123,7 @@ class WC_Payrexx_Gateway_Admin {
                 'wc-payrexx-gateway-admin-connect-button',
                 plugins_url( 'assets/js/connectPayrexx.js', $this->plugin_file ),
                 array( 'jquery' ),
-                '1.0',
+                '1.1',
                 true
         );
 
@@ -231,6 +231,9 @@ class WC_Payrexx_Gateway_Admin {
         if ( ! isset( $_POST['nonce'] ) || ! wp_verify_nonce( $_POST['nonce'], 'wc_payrexx_gateway_verify_nonce' ) ) {
             wp_send_json_error( array( 'message' => __( 'Unauthorized request' ) ) );
         }
+        if ( ! current_user_can( 'manage_woocommerce' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Unauthorized request' ) ), 403 );
+        }
         $instance = isset( $_POST['instance'] ) ? sanitize_text_field( $_POST['instance'] ) : '';
         $api_key  = isset( $_POST['api_key'] ) ? sanitize_text_field( $_POST['api_key'] ) : '';
         $platform = isset( $_POST['platform'] ) ? sanitize_text_field( $_POST['platform'] ) : '';
@@ -279,6 +282,9 @@ class WC_Payrexx_Gateway_Admin {
     public function payrexx_store_connect_settings() {
         if ( ! isset( $_POST['nonce'] ) || ! wp_verify_nonce( $_POST['nonce'], 'wc_payrexx_gateway_connect_button_nonce' ) ) {
             wp_send_json_error( array( 'message' => __( 'Unauthorized request' ) ) );
+        }
+        if ( ! current_user_can( 'manage_woocommerce' ) ) {
+            wp_send_json_error( array( 'message' => __( 'Unauthorized request' ) ), 403 );
         }
         $instance         = isset( $_POST['instance'] ) ? sanitize_text_field( $_POST['instance'] ) : '';
         $api_key          = isset( $_POST['api_key'] ) ? sanitize_text_field( $_POST['api_key'] ) : '';

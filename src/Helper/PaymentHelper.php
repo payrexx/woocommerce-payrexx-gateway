@@ -18,7 +18,7 @@ class PaymentHelper
 		$order = new WC_Order( $order_id );
 
 		// Check if request valid
-		if (self::getOrderTimeHash($order) !== $requestHash) {
+		if (!is_string($requestHash) || !hash_equals(self::getOrderHash($order), $requestHash)) {
 			return;
 		}
 
@@ -112,11 +112,11 @@ class PaymentHelper
 		return add_query_arg([
 			'payrexx_error' => '1',
 			'order_id'      => $order->get_id(),
-			'order_hash'    => self::getOrderTimeHash( $order )
+			'order_hash'    => self::getOrderHash( $order )
 		], $order->get_checkout_payment_url() );
 	}
 
-	private static function getOrderTimeHash( WC_Order $order ): string {
-		return hash( 'sha256', AUTH_SALT . $order->get_date_created()->__toString() );
+	private static function getOrderHash( WC_Order $order ): string {
+		return hash( 'sha256', AUTH_SALT . $order->get_id() . '|' . $order->get_date_created()->__toString() );
 	}
 }
