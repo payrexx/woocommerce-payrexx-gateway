@@ -354,7 +354,8 @@ if (! class_exists( 'WC_Payrexx_Gateway' ))
 		public function payrexx_auto_cancel_unpaid_order( $order_id ) {
 			$order = wc_get_order( $order_id );
 
-			if ( ! $order ) {
+			// The payment may still be open at another plugin the customer switched to.
+			if ( ! $order || ! self::getOrderService()->isPayrexxOrder( $order ) ) {
 				return;
 			}
 
