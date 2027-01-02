@@ -93,11 +93,26 @@ abstract class WC_Payrexx_Gateway_Base extends WC_Payment_Gateway
 
 		$gateway = $this->payrexxApiService->createPayrexxGateway( $order, $cart, $totalAmount, $this->pm, $data, false, false );
 		if ( ! $gateway ) {
-			return array(
-				'result' => 'failure',
-			);
+			return $this->gatewayCreationFailure();
 		}
 		return $this->process_redirect( $gateway, $order, false );
+	}
+
+	/**
+	 * Surface a shopper-facing checkout error when gateway creation fails.
+	 *
+	 * @return array
+	 */
+	protected function gatewayCreationFailure(): array {
+		$message = __( 'Payment failed. Please choose another method.', 'woo-payrexx-gateway' );
+		if ( function_exists( 'wc_add_notice' ) ) {
+			wc_add_notice( $message, 'error' );
+		}
+
+		return array(
+			'result'  => 'failure',
+			'message' => $message,
+		);
 	}
 
 	public function process_redirect( $gateway, $order, $isPaymentMethodChange ): array {
